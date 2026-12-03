@@ -12,6 +12,8 @@ Docs: http://localhost:8000/docs
 from __future__ import annotations
 
 import json
+import sqlite3
+import traceback
 from contextlib import asynccontextmanager
 from datetime import date as Date, datetime, time, timedelta
 from typing import Literal
@@ -21,10 +23,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from cinema import availability, notifications, reservations
+import cinema.db
+from cinema import applog, availability, notifications, reservations
 from cinema.db import DB_PATH, add_pending_until, add_roles, connect, now, reset_db, top_up_screenings, write_tx  # noqa: F401  (DB_PATH, reset_db: `python -m cinema.main`)
 from cinema.roles import Role
 from cinema.seed import TZ, iso
+
+log = applog.setup()  # C10: what is (not) logged and why -> cinema/applog.py
 
 
 @asynccontextmanager
@@ -38,11 +43,12 @@ async def lifespan(_app: FastAPI):
         conn.close()
     if exists is None:
         reset_db()
+        log.info("startup db=%s action=created", cinema.db.DB_PATH)
     else:
-        add_roles()
-        add_pending_until()
-        top_up_screenings()
+        log.info("startup db=%s action=opened roles_added=%s pending_until_added=%s screenings_added=%d",
+                 cinema.db.DB_PATH, add_roles(), add_pending_until(), top_up_screenings())
     yield
+    log.info("shutdown db=%s", cinema.db.DB_PATH)
 
 
 app = FastAPI(title="Cinema Seat Reservation", lifespan=lifespan)
@@ -57,6 +63,21 @@ app.add_middleware(
 @app.exception_handler(reservations.ReservationError)
 def reservation_error(_request: Request, exc: reservations.ReservationError):
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+
+
+@app.exception_handler(sqlite3.Error)
+def store_error(request: Request, exc: sqlite3.Error):
+    """The database could not be used. `write_tx` rolls back what it can, but the client cannot tell whether a
+    write committed, so it must check the reservation state before repeating one (never a blind retry)."""
+    route = request.scope.get("route")
+    frame = traceback.extract_tb(exc.__traceback__)[-1]
+    log.error(
+        "store_error op=%s %s error=%s: %s at=%s:%d outcome=500",
+        request.method, getattr(route, "path", request.url.path), type(exc).__name__, exc,
+        frame.filename.rsplit("/", 1)[-1], frame.lineno,
+    )
+    return JSONResponse({"detail": "Reservation store unavailable; check the reservation state before retrying"},
+                        status_code=500)
 
 
 def get_db():
@@ -244,6 +265,7 @@ def cancel_reservation(reservation_id: int, user=Depends(caller), db=Depends(get
 def decide_reservation(reservation_id: int, body: DecisionIn, user=Depends(logged_in), db=Depends(get_db)):
     """v0.2 OP-05: a box office operator approves or rejects a PENDING_APPROVAL reservation (anyone else: 403)."""
     state = reservations.decide(db, reservation_id, body.decision, now(), role_of(user))
+    log.info("decision reservation=%d decision=%s by=%s outcome=%s", reservation_id, body.decision, user["role"], state)
     notifications.notify("reservation_approved" if state == "CONFIRMED" else "reservation_rejected", reservation_id)
     return {"reservation_id": reservation_id, "state": state}
 

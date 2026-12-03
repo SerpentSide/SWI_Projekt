@@ -697,3 +697,57 @@ dependencies are not pinned (R-01); the limit is a code constant; owner check on
 with committed-state reads. Conditions before READY: (1) peer review of the diff recorded above;
 (2) independent clean checkout by a second member recorded above; (3) the GitHub Actions run green on the
 pushed branch; (4) team sign-off of spec v0.4 in `diagrams.md`. If any of them fails, the decision becomes HOLD.
+
+## C10 - Operations and logs record
+
+**Tested commit:** `dd06e8a` (`main`, merge of PR #16, CR-C08) for run 1; the final run (run 3) is `dd06e8a` +
+the application log added in this C10 commit (`src/cinema/applog.py`, `src/cinema/main.py`) — the same tree as
+this commit. Run 2 used an interim version that had only the `store_error` event. Date 2026-12-03, Linux
+container, Python 3.13.18, SQLite 3.53.1, fastapi 0.165.0, uvicorn 0.55.0.
+
+**Instance:** a real `uvicorn` server on `127.0.0.1:8010`, `CINEMA_DB` pointing at a throw-away file outside the
+repository (fresh demo data, deleted afterwards). Client: a small `urllib` script that prints the UTC time,
+request, status and body of each call; state checks through a **separate read-only `sqlite3` connection**, not
+through the app. Transcript of every call: [evidence/c10/trials.txt](evidence/c10/trials.txt); server output:
+[evidence/c10/server.log](evidence/c10/server.log); the helper scripts are next to them.
+
+**Logging before C10:** the project had none of its own. `notifications.py` called `logging.getLogger("cinema")`
+but nothing configured it; the only output was uvicorn's access log (no timestamps) and, for an unexpected
+error, a 100-line traceback. Run 1 showed what was missing (below), so C10 adds a small application log —
+[`src/cinema/applog.py`](../src/cinema/applog.py): one line per event, UTC time first, logger `cinema`,
+level from `CINEMA_LOG_LEVEL` (default `INFO`). Events: `startup` (DB path and what startup did to it),
+`shutdown`, `store_error` (database unusable: time, operation, error type, code location, outcome), `decision`
+(audit of a box office approve / reject), and the existing notification-failure line, which now actually
+reaches the output. Nothing with an e-mail, request body, password or token is logged. Tests:
+`tests/test_c10_logging.py` (4) — outage logged with operation and type, success and business rejection
+**not** logged, decision audited, startup/shutdown logged; full suite **112 passed** (108 + 4).
+Framework: Python's standard `logging` — no new dependency, and uvicorn already uses it, so our lines land in the
+same stream. **Frontend: no logging added, by decision.** A browser console log stays on the viewer's machine
+and nobody collects it; the frontend has no state of its own worth auditing (every change goes through the API,
+which is where the log is); the UI already shows the API's error `detail` to the user. Collecting browser errors
+would need a new endpoint or service, which C10 does not justify.
+
+| Situation | Expected and actual outcome | How correctness was verified | What do logs show / is a log needed? |
+|---|---|---|---|
+| **Successful confirmation** | Expected: create `201 DRAFT`, confirm `200 CONFIRMED`, both seats stored `CONFIRMED`, shown occupied. Actual (run 1, reservation 1460, B1+B2 of screening 4): `201 DRAFT` → `200 CONFIRMED`; GET reads `CONFIRMED`, `confirmed_at 07:00:17Z`; availability B1/B2 occupied, B3 free; notification "Rezervace potvrzena … sedadla B1, B2" delivered once. Run 3 (1465): same. **PASS** | API response **and** the stored rows read through a separate connection: `reservations.state = CONFIRMED`, both `reservation_seats` rows `CONFIRMED`, no seat confirmed twice. | Only uvicorn's access line `POST /reservations/1460/confirm 200`. **No log needed**: the stored state is the record, and a line per success is noise. The final code deliberately logs nothing here (checked by a test and in run 3). |
+| **Conflict rejected** | Expected: an overlapping request is refused, nothing written, the existing reservation untouched. Actual: a second viewer asked for B2+B3 (B2 held by 1460) → `409 "Seats already taken: [12]"`; reservation count unchanged (1460), 1460 still `CONFIRMED`, no double-`CONFIRMED` seat. Run 3: `409 "Seats already taken: [60]"`. In this product an overlap is refused already at **create**, so the confirm itself never sees it on the normal path; confirm-time overlap: see the row below. **PASS** | Response + the count of `reservations` rows before/after + the rows of 1460 and of seats 11–13 + a query for any seat with two `CONFIRMED` rows (empty). | Access line `409 Conflict` only. **No application log, by decision:** an ordinary business rejection is not a technical error; the `409` with its `detail` already tells the client why, and we have no audit requirement for refused requests (logging them would mostly record users clicking taken seats). |
+| _Confirm-time overlap_ (the confirm of an older, expired hold on seats someone else has meanwhile confirmed) | Expected: a hold that ran out does not block the seats; another viewer can take them; the late confirm of the old hold is refused and nothing is confirmed twice. Actual (run 3): draft 1461 (E1+E2, created 07:00:33Z, never confirmed) read `EXPIRED` after its 15-min hold; a second viewer created + confirmed the same seats (1468 → `CONFIRMED`); the late `POST /reservations/1461/confirm` → `409 "Cannot confirm a EXPIRED reservation"`. Stored: 1461 stays `DRAFT` (expiry is derived, ADR-003), 1468 `CONFIRMED`. **PASS** | Response + stored rows of both reservations + the double-`CONFIRMED` query (empty). | Access line `409 Conflict` only; no application log, same reasoning as above. |
+| **Technical failure and recovery** | Expected: with the DB unavailable the operation fails without writing anything; after restore the draft is still a draft and one confirm succeeds. Fault: the DB file (and WAL/SHM, if present) moved aside and **a directory put at its path**, so SQLite cannot open it; restored ~0.1 s later. Actual run 1 (draft 1462): `GET /health` → `200 ok` (!), confirm → `500 Internal Server Error`, GET → `500`. After restore, **before any retry**, the stored row was still `DRAFT` (both seats `DRAFT`); then one confirm → `200 CONFIRMED`. Run 3 (1466): same, with the new log line. **PASS** | Stored state read through a separate connection after the restore and before the single retry (no blind retry: the client cannot know whether a 500 committed); then again after the confirm; no double-`CONFIRMED` seat. | Run 1: the traceback ends with `src/cinema/db.py, line 24, in connect` / `sqlite3.OperationalError: unable to open database file` — **where** and **what**, but **no time**, no operation name in the error itself (only the preceding access line), ~100 lines per request. → added `store_error`, repeated: `2026-12-03T07:07:33Z ERROR cinema store_error op=POST /reservations/{reservation_id}/confirm error=OperationalError: unable to open database file at=db.py:24 outcome=500`, and the client now gets `{"detail": "Reservation store unavailable; check the reservation state before retrying"}`. Finding: `/health` stays `ok` while the DB is gone — it is a liveness check only (not changed in C10). The log says the request failed; that the draft was **not** changed we could only tell from the DB. |
+| **Application restart** | Expected: clean stop, start without re-seeding, confirmed reservations kept, a further operation works. Actual: SIGINT (= Ctrl+C) → process exited in ~1.5–2 s; start → `opened`, no re-seed; 1460, 1462–1466 still `CONFIRMED`; new create `201` + confirm `200` (1463 in run 2, 1465 in run 3). Extra: **SIGKILL** right after a VIP confirm (1467 → `PENDING_APPROVAL`): the row survived with its `pending_until`; after start a box office approve → `CONFIRMED`. **PASS** | Rows read through a separate connection while the server was down, and via GET after the start; reservation count unchanged by the restart. | uvicorn: `Shutting down` … `Finished server process [2928]`, `Started server process [3033]` … — no times. Final code adds `2026-12-03T07:07:34Z INFO cinema shutdown db=…` and `2026-12-03T07:07:36Z INFO cinema startup db=… action=opened roles_added=False pending_until_added=False screenings_added=0`. After the SIGKILL there is a `startup` with **no preceding `shutdown`** — that is how the log shows an unclean stop. Audit line seen: `decision reservation=1467 decision=approve by=BOX_OFFICE outcome=CONFIRMED`. |
+
+**Not run / limits:** a real concurrent confirm race at the unique index (covered by `tests/test_double_booking_spike.py`
+and `test_api.py::test_double_confirm_is_409`, not repeated here); a failure **during** a write transaction (e.g.
+disk full at COMMIT) — not injected, because it cannot be done safely and repeatably with SQLite in this setup;
+Windows (`start.ps1`). Our own harness mistakes are in the transcript (one start with a wrong log path, two setup
+requests that picked a taken or orphaning seat); they did not touch the trials' data.
+
+**Which events are worth logging, what the logs established, what needed another method.** Worth logging:
+technical failures (`store_error` — time, operation, type, location, outcome), start and stop of the process
+with what startup did to the database, staff decisions on someone else's reservation (audit), and failures that
+are swallowed on purpose (notifications). Not worth logging: successful operations and ordinary business
+rejections — the stored state and the API response are their record. What the logs established: that and
+when the outage hit, which operation, which component (`db.py:24`, opening the file) and what the client got;
+when the process stopped and started and whether the stop was clean. What needed another method: every
+statement about **data** — that the confirmed reservations survived the restart, that the failed confirm wrote
+nothing, that a rejection left the existing reservation intact and that no seat is confirmed twice — came from
+reading the database through a separate connection, not from any log line.

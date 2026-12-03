@@ -104,4 +104,5 @@ AS-IS stav před refaktoringem: `docs/architecture-and-decisions.md`, Část A (
 | před C06: vlastní pre-assessment, Specification Baseline v0.3 (confirm po začátku promítání → 409), další opravy | `evidence-and-evolution.md`, "Before C06" |
 | C08: before baseline `3b8f4bf`, TC-C08-01/02 | `evidence-and-evolution.md`, "C08 - Before baseline and TC-C08-01/02" |
 | C09: implementace CR-C08, testy, CI, clean checkout, release kandidát (CONDITIONAL) | `evidence-and-evolution.md`, "C09 - Integration, CI and Release Record"; logy v `docs/evidence/c09/` |
+| C10: provozní situace (potvrzení, kolize, výpadek DB, restart) a logování; co se loguje a proč | `evidence-and-evolution.md`, "C10 - Operations and logs record"; `src/cinema/applog.py`; `tests/test_c10_logging.py`; záznamy v `docs/evidence/c10/` |
 | Tagy: `c02-v0.2` = `36b7571`, `c03-architecture` = `817fdd2`, `c05-dd` = `44967dd` (stejný strom jako `0c810ce` na `main`) | `git tag` |
