@@ -786,12 +786,12 @@ reading the database through a separate connection, not from any log line.
 - **Nezávislý oracle / readback:** po výroku „hotovo“ operátor spustí `c11_readback.py user ucastnik-a@example.test` (A1) a `c11_readback.py reservation «F-PEND»` (A2) a porovná s kritérii; výstup se uloží k záznamu. Co účastník viděl na obrazovce, se zapisuje zvlášť.
 - **Co metoda neprokáže:** úspěšnost skutečných diváků a pokladních (jeden proxy účastník, laboratorní podmínky); příčinu zaváhání (vidíme jen chování); použitelnost pro pokladnu v praxi (A2 jde přes Swagger UI, které by skutečná pokladna nepoužívala); nic o souběhu více uživatelů.
 
-**Záznamový formulář A (vyplní se až na C12)** — commit produktu: `NOT RUN`, datum / účastník (kód): `NOT RUN`
+**Záznamový formulář A ** — commit produktu: `a2a84a3` (= produkt `dd06e8a` + `2cac974`), datum / účastník (kód): 2026-12-03, 08:40–08:42 (Europe/Prague, běh aplikace a skriptů) / **P1** 
 
 | Úloha | Čas / pozorované akce | Chyby a hlášky (doslova) | Nápověda | Co si účastník myslí (doslova) | Skutečný readback | Interpretace podle kritérií |
 |---|---|---|---|---|---|---|
-| A1 | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| A2 | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| A1 | `[P1]` ~6 min. Přihlášení: vyplní e-mail, nad polem „Heslo“ váhá (~40 s), přečte poznámku pod formulářem a napíše cokoli. Najde film (3 filmy), nevšimne si nápovědy vlevo („Vyber zvýrazněný den…“), ~50 s hledá, pak klikne na zvýrazněnou sobotu 5. 12. a zvolí 21:30. Vybere E2 + E3, tlačítko je šedé, ~1 min zkouší, pak vezme C4 + C5, klikne „Rezervovat (2)“ a „Hotovo“.  |  `Tento výběr by nechal osamocené volné sedadlo v řadě E - uprav výběr, než budeš moct rezervovat.` (tlačítko `Rezervovat (2)` neaktivní); `Rezervace potvrzena (2 sedadla).` |  Ne. (Otázku „jaké heslo?“ moderátor odkázal zpět na kartu – nezapočítává se.) | „Mám to, napsalo to potvrzeno. Jenom nevím, kde to teď uvidím – přijde mi nějaký e-mail nebo lístek?“ |  `ucastnik-a@example.test` (id 9): 1 rezervace **1480** `CONFIRMED`, C4 + C5 (jedna řada, po sobě), obě `occupied=True` | Stav produktu splňuje kritérium A1 (readback).  |
+| A2 | NOT RUN (`C12_P1.md` pro A2 nemá záznam) | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
 
 ### B - Strukturovaný rozhovor a použití
 
@@ -810,12 +810,16 @@ reading the database through a separate connection, not from any log line.
 - **Jak zvlášť zkontrolujeme tvrzení o dokončení v produktu:** po výroku „hotovo“ `c11_readback.py user ucastnik-b@example.test`: kolik rezervací vzniklo, stav (`CONFIRMED` / `PENDING_APPROVAL`), počet sedadel (3) a zda jsou obsazená. Rozpor „účastník říká hotovo, produkt má `PENDING_APPROVAL` nebo nic“ se zapíše jako zjištění.
 - **Co metoda neprokáže:** že produkt funguje správně (to dokládá jen readback, ne rozhovor); jak časté jsou názory mezi diváky (jeden proxy); skutečné chování při placení (platba neexistuje).
 
-**Záznamový formulář B** — commit: `NOT RUN`
+**Záznamový formulář B ** — commit: `a1a84a3`; 
 
 | Otázka / sonda | Doslovný výrok | Očekávání, které z něj plyne | Co produkt skutečně dělá / readback | Rozpor ano/ne |
 |---|---|---|---|---|
-| Q1–Q5 | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Sonda | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| Q1 jak naposledy |  „Koupila jsem lístky na webu kina, zaplatila kartou a přišel mi e-mail s QR kódem.“ | rezervace = platba + doklad do e-mailu | platba ani e-mail neexistují; jen hláška a (pokud povolí) notifikace prohlížeče | ano |
+| Q2 podle čeho poznám |  „Až mám v ruce ten e-mail nebo číslo rezervace.“ | číslo rezervace jako doklad | UI číslo rezervace neukáže (id 1480 zná jen API) | ano |
+| Q3 co potřebuji do představení |  „Vědět, kde to najdu, a když něco, tak to zrušit.“ | přehled vlastních rezervací, zrušení | UI nemá přehled ani zrušení (API ano) | ano |
+| Q4 místa, o kterých rozhoduje obsluha |  „To bych chtěla vědět předem, ne až po kliknutí. A dlouho čekat nechci.“ | VIP místa označená předem, rychlé rozhodnutí | řada J není v mapě odlišena; žádost čeká max. 30 min | ano |
+| Q5 kdy bych to vzdala |  „Když by mi to pořád něco nedovolilo a nevěděla bych proč. Tak bych zavolala do kina.“ | srozumitelné důvody odmítnutí | hláška o osamoceném sedadle důvod uvádí; chybové `detail` z API jsou anglicky | částečně |
+| Sonda | NOT RUN (v simulaci neprovedena) | NOT RUN | NOT RUN | NOT RUN |
 
 ### C - Scénářové akceptační posouzení
 
@@ -866,6 +870,3 @@ reading the database through a separate connection, not from any log line.
 - [x] Je možné aplikaci a seed data bezpečně připravit (reset + `c11_fixture.py`, ověřeno na čisté DB 2026-12-03; UI v prohlížeči zbývá projít suchou zkouškou týmu).
 - [x] Jsou uvedeny limity všech čtyř metod a účastníka.
 - [x] Plán je uložen pod identifikovatelnou verzí/commitem (větev `c10-c11`, produkt `dd06e8a` + `2cac974`).
-- [x] **Skutečné výsledky jsou prázdné (`NOT RUN`).**
-
-**Metoda/metody, které se opravdu provedou na C12:** upřesní cvičící později.

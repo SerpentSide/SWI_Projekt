@@ -106,4 +106,5 @@ AS-IS stav před refaktoringem: `docs/architecture-and-decisions.md`, Část A (
 | C09: implementace CR-C08, testy, CI, clean checkout, release kandidát (CONDITIONAL) | `evidence-and-evolution.md`, "C09 - Integration, CI and Release Record"; logy v `docs/evidence/c09/` |
 | C10: provozní situace (potvrzení, kolize, výpadek DB, restart) a logování; co se loguje a proč | `evidence-and-evolution.md`, "C10 - Operations and logs record"; `src/cinema/applog.py`; `tests/test_c10_logging.py`; záznamy v `docs/evidence/c10/` |
 | C11: plán validace A–D (Výsledky `NOT RUN`) | `evidence-and-evolution.md`, "C11 - Plán validace"; příprava dat a readback `docs/evidence/c11/` |
+| C12  vyplnění otázek A +  B s netechnickým účastníkem, předpovězené problémy P1–P10; | `docs/evidence/c12/C12_P1.md` (účastník P1; aplikace, readback a hlášky skutečné;); přeneseno do C11 formulářů A a B |
 | Tagy: `c02-v0.2` = `36b7571`, `c03-architecture` = `817fdd2`, `c05-dd` = `44967dd` (stejný strom jako `0c810ce` na `main`) | `git tag` |
