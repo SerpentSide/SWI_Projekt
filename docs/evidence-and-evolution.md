@@ -697,3 +697,175 @@ dependencies are not pinned (R-01); the limit is a code constant; owner check on
 with committed-state reads. Conditions before READY: (1) peer review of the diff recorded above;
 (2) independent clean checkout by a second member recorded above; (3) the GitHub Actions run green on the
 pushed branch; (4) team sign-off of spec v0.4 in `diagrams.md`. If any of them fails, the decision becomes HOLD.
+
+## C10 - Operations and logs record
+
+**Tested commit:** `dd06e8a` (`main`, merge of PR #16, CR-C08) for run 1; the final run (run 3) is `dd06e8a` +
+the application log added in this C10 commit (`src/cinema/applog.py`, `src/cinema/main.py`) — the same tree as
+this commit. Run 2 used an interim version that had only the `store_error` event. Date 2026-12-03, Linux
+container, Python 3.13.18, SQLite 3.53.1, fastapi 0.165.0, uvicorn 0.55.0.
+
+**Instance:** a real `uvicorn` server on `127.0.0.1:8010`, `CINEMA_DB` pointing at a throw-away file outside the
+repository (fresh demo data, deleted afterwards). Client: a small `urllib` script that prints the UTC time,
+request, status and body of each call; state checks through a **separate read-only `sqlite3` connection**, not
+through the app. Transcript of every call: [evidence/c10/trials.txt](evidence/c10/trials.txt); server output:
+[evidence/c10/server.log](evidence/c10/server.log); the helper scripts are next to them.
+
+**Logging before C10:** the project had none of its own. `notifications.py` called `logging.getLogger("cinema")`
+but nothing configured it; the only output was uvicorn's access log (no timestamps) and, for an unexpected
+error, a 100-line traceback. Run 1 showed what was missing (below), so C10 adds a small application log —
+[`src/cinema/applog.py`](../src/cinema/applog.py): one line per event, UTC time first, logger `cinema`,
+level from `CINEMA_LOG_LEVEL` (default `INFO`). Events: `startup` (DB path and what startup did to it),
+`shutdown`, `store_error` (database unusable: time, operation, error type, code location, outcome), `decision`
+(audit of a box office approve / reject), and the existing notification-failure line, which now actually
+reaches the output. Nothing with an e-mail, request body, password or token is logged. Tests:
+`tests/test_c10_logging.py` (4) — outage logged with operation and type, success and business rejection
+**not** logged, decision audited, startup/shutdown logged; full suite **112 passed** (108 + 4).
+Framework: Python's standard `logging` — no new dependency, and uvicorn already uses it, so our lines land in the
+same stream. **Frontend: no logging added, by decision.** A browser console log stays on the viewer's machine
+and nobody collects it; the frontend has no state of its own worth auditing (every change goes through the API,
+which is where the log is); the UI already shows the API's error `detail` to the user. Collecting browser errors
+would need a new endpoint or service, which C10 does not justify.
+
+| Situation | Expected and actual outcome | How correctness was verified | What do logs show / is a log needed? |
+|---|---|---|---|
+| **Successful confirmation** | Expected: create `201 DRAFT`, confirm `200 CONFIRMED`, both seats stored `CONFIRMED`, shown occupied. Actual (run 1, reservation 1460, B1+B2 of screening 4): `201 DRAFT` → `200 CONFIRMED`; GET reads `CONFIRMED`, `confirmed_at 07:00:17Z`; availability B1/B2 occupied, B3 free; notification "Rezervace potvrzena … sedadla B1, B2" delivered once. Run 3 (1465): same. **PASS** | API response **and** the stored rows read through a separate connection: `reservations.state = CONFIRMED`, both `reservation_seats` rows `CONFIRMED`, no seat confirmed twice. | Only uvicorn's access line `POST /reservations/1460/confirm 200`. **No log needed**: the stored state is the record, and a line per success is noise. The final code deliberately logs nothing here (checked by a test and in run 3). |
+| **Conflict rejected** | Expected: an overlapping request is refused, nothing written, the existing reservation untouched. Actual: a second viewer asked for B2+B3 (B2 held by 1460) → `409 "Seats already taken: [12]"`; reservation count unchanged (1460), 1460 still `CONFIRMED`, no double-`CONFIRMED` seat. Run 3: `409 "Seats already taken: [60]"`. In this product an overlap is refused already at **create**, so the confirm itself never sees it on the normal path; confirm-time overlap: see the row below. **PASS** | Response + the count of `reservations` rows before/after + the rows of 1460 and of seats 11–13 + a query for any seat with two `CONFIRMED` rows (empty). | Access line `409 Conflict` only. **No application log, by decision:** an ordinary business rejection is not a technical error; the `409` with its `detail` already tells the client why, and we have no audit requirement for refused requests (logging them would mostly record users clicking taken seats). |
+| _Confirm-time overlap_ (the confirm of an older, expired hold on seats someone else has meanwhile confirmed) | Expected: a hold that ran out does not block the seats; another viewer can take them; the late confirm of the old hold is refused and nothing is confirmed twice. Actual (run 3): draft 1461 (E1+E2, created 07:00:33Z, never confirmed) read `EXPIRED` after its 15-min hold; a second viewer created + confirmed the same seats (1468 → `CONFIRMED`); the late `POST /reservations/1461/confirm` → `409 "Cannot confirm a EXPIRED reservation"`. Stored: 1461 stays `DRAFT` (expiry is derived, ADR-003), 1468 `CONFIRMED`. **PASS** | Response + stored rows of both reservations + the double-`CONFIRMED` query (empty). | Access line `409 Conflict` only; no application log, same reasoning as above. |
+| **Technical failure and recovery** | Expected: with the DB unavailable the operation fails without writing anything; after restore the draft is still a draft and one confirm succeeds. Fault: the DB file (and WAL/SHM, if present) moved aside and **a directory put at its path**, so SQLite cannot open it; restored ~0.1 s later. Actual run 1 (draft 1462): `GET /health` → `200 ok` (!), confirm → `500 Internal Server Error`, GET → `500`. After restore, **before any retry**, the stored row was still `DRAFT` (both seats `DRAFT`); then one confirm → `200 CONFIRMED`. Run 3 (1466): same, with the new log line. **PASS** | Stored state read through a separate connection after the restore and before the single retry (no blind retry: the client cannot know whether a 500 committed); then again after the confirm; no double-`CONFIRMED` seat. | Run 1: the traceback ends with `src/cinema/db.py, line 24, in connect` / `sqlite3.OperationalError: unable to open database file` — **where** and **what**, but **no time**, no operation name in the error itself (only the preceding access line), ~100 lines per request. → added `store_error`, repeated: `2026-12-03T07:07:33Z ERROR cinema store_error op=POST /reservations/{reservation_id}/confirm error=OperationalError: unable to open database file at=db.py:24 outcome=500`, and the client now gets `{"detail": "Reservation store unavailable; check the reservation state before retrying"}`. Finding: `/health` stays `ok` while the DB is gone — it is a liveness check only (not changed in C10). The log says the request failed; that the draft was **not** changed we could only tell from the DB. |
+| **Application restart** | Expected: clean stop, start without re-seeding, confirmed reservations kept, a further operation works. Actual: SIGINT (= Ctrl+C) → process exited in ~1.5–2 s; start → `opened`, no re-seed; 1460, 1462–1466 still `CONFIRMED`; new create `201` + confirm `200` (1463 in run 2, 1465 in run 3). Extra: **SIGKILL** right after a VIP confirm (1467 → `PENDING_APPROVAL`): the row survived with its `pending_until`; after start a box office approve → `CONFIRMED`. **PASS** | Rows read through a separate connection while the server was down, and via GET after the start; reservation count unchanged by the restart. | uvicorn: `Shutting down` … `Finished server process [2928]`, `Started server process [3033]` … — no times. Final code adds `2026-12-03T07:07:34Z INFO cinema shutdown db=…` and `2026-12-03T07:07:36Z INFO cinema startup db=… action=opened roles_added=False pending_until_added=False screenings_added=0`. After the SIGKILL there is a `startup` with **no preceding `shutdown`** — that is how the log shows an unclean stop. Audit line seen: `decision reservation=1467 decision=approve by=BOX_OFFICE outcome=CONFIRMED`. |
+
+**Not run / limits:** a real concurrent confirm race at the unique index (covered by `tests/test_double_booking_spike.py`
+and `test_api.py::test_double_confirm_is_409`, not repeated here); a failure **during** a write transaction (e.g.
+disk full at COMMIT) — not injected, because it cannot be done safely and repeatably with SQLite in this setup;
+Windows (`start.ps1`). Our own harness mistakes are in the transcript (one start with a wrong log path, two setup
+requests that picked a taken or orphaning seat); they did not touch the trials' data.
+
+**Which events are worth logging, what the logs established, what needed another method.** Worth logging:
+technical failures (`store_error` — time, operation, type, location, outcome), start and stop of the process
+with what startup did to the database, staff decisions on someone else's reservation (audit), and failures that
+are swallowed on purpose (notifications). Not worth logging: successful operations and ordinary business
+rejections — the stored state and the API response are their record. What the logs established: that and
+when the outage hit, which operation, which component (`db.py:24`, opening the file) and what the client got;
+when the process stopped and started and whether the stop was clean. What needed another method: every
+statement about **data** — that the confirmed reservations survived the restart, that the failed confirm wrote
+nothing, that a rejection left the existing reservation intact and that no seat is confirmed twice — came from
+reading the database through a separate connection, not from any log line.
+
+## C11 - Plán validace
+
+> Příprava všech čtyř metod A–D pro náš skutečný Cinema Seat Reservation System. **Žádná metoda zatím nebyla
+> provedena; všechny výsledky jsou `NOT RUN`.** Která metoda se provede na C12, upřesní cvičící. Oddíly
+> „Karta účastníka“ se tisknou a předávají účastníkovi; vše ostatní je interní protokol týmu a účastník ho nevidí.
+> Skripty pro přípravu dat a readback: [`docs/evidence/c11/`](evidence/c11/).
+
+### Společné informace
+
+| Položka | Náš údaj |
+|---|---|
+| Tým / repozitář | Procházka, Ševeček, Adámek, Urban — https://github.com/SerpentSide/SWI_Projekt |
+| Verze / commit | Produkt: `main` @ `dd06e8a` (PR #16, CR-C08) + commit `2cac974` (jen logovací událost `store_error`, viz C10). Plán: commit, který přidal tento oddíl na větvi `c10-c11` (`git log -1 --format=%h -- docs/evidence/c11/`). Na C12 se validuje commit, na kterém je tento plán; jeho hash se zapíše do formulářů níže (`git rev-parse --short HEAD`). |
+| Cílová role a skutečný účel produktu | **Divák** (role `VIEWER`): na webu si vybere promítání a zajistí si konkrétní sedadla. **Pokladní** (role `BOX_OFFICE`): rozhoduje o žádostech na VIP sedadla (řada J), smí rezervaci zrušit. Hlavní uživatelský cíl diváka je mít místa **opravdu zajištěná** (`CONFIRMED`), ne jen odeslat výběr; u VIP míst je výsledkem nejdřív žádost (`PENDING_APPROVAL`), o které musí pokladna rozhodnout do 30 minut (v0.4, CR-C08), jinak vyprší. |
+| Podporované rozhraní a běžná dokumentace | **Webové UI** (`src/frontend`, http://localhost:5173): přihlášení e-mailem (heslo se nekontroluje), program filmů, kalendář promítání, mapa sálu, tlačítko pro rezervaci (jedno kliknutí = create + confirm), zvonek s notifikacemi. **HTTP API** se Swagger UI (http://localhost:8000/docs) a tabulkou endpointů v README: všechny operace včetně zrušení (`/cancel`), rozhodnutí pokladny (`/decision`) a seznamu rezervací uživatele. Pozor, co UI **nemá**: přehled vlastních rezervací, zrušení, číslo rezervace, rozhodování pokladny; VIP sedadla nejsou v mapě sálu před rezervací odlišena. Pokladní proto v A2/C2/D pracuje přes Swagger UI (proxy role: obsluha / integrující uživatel API). Běžná dokumentace pro účastníka = README, oddíly „The domain in one screen“, „Demo accounts“ a tabulka endpointů. |
+| Prostředí, testovací data, přístupy a reset | Lokální instance na notebooku týmu, samostatná DB: `CINEMA_DB=validation.sqlite3`. **Reset:** zastavit API, smazat `validation.sqlite3*`, spustit `CINEMA_DB=validation.sqlite3 ./.venv/bin/uvicorn cinema.main:app --app-dir src --port 8000` (první start vytvoří schéma a náhodná demo data) a `npm --prefix src/frontend run dev`. **Data úloh:** `python docs/evidence/c11/c11_fixture.py --base http://127.0.0.1:8000` vybere první promítání ≥ 24 h dopředu s dostatkem volných míst a vytvoří **F-PEND** (VIP žádost `viewer2@example.com`, řada J, `PENDING_APPROVAL`, limit 30 min) a **F-CONF** (`CONFIRMED` rezervace `viewer3@example.com` v běžné řadě); vytiskne interní list s čísly. Protože demo data jsou náhodná, film/datum/čas a čísla se do karet doplňují z tohoto listu v den sezení (místa `«…»`). Účastník dostane vlastní nový účet `ucastnik-<metoda>@example.test` (vznikne prvním přihlášením jako `VIEWER`); pokladní účet `boxoffice@example.com`. Mezi účastníky reset; **nikdy reset během úlohy**. Ověřeno 2026-12-03 na čisté DB: start, `GET /health` = ok, `/docs` = 200, fixture vytvořil F-PEND (`PENDING_APPROVAL`, `pending_until` = +30 min) a F-CONF (`CONFIRMED`), readback je přečetl; frontend `npm ci && npm run build` prošel. UI samotné v prohlížeči v této přípravě proklikáno nebylo — před C12 jedna suchá zkouška týmu (bez účastníka). |
+| Jak nezávisle ověříme stav produktu | `python docs/evidence/c11/c11_readback.py reservation <id>` a `… user <e-mail>` — čte přes API skutečný (efektivní) stav: stav, `confirmed_at`, `pending_until`, `cancelled_at`, sedadla a zda jsou podle dostupnosti obsazená. Hláška v UI („Rezervace potvrzena …“), HTTP 201 nebo tvrzení účastníka **nejsou** důkaz dokončení. Readback dělá zapisovatel až **po** výroku účastníka, mimo jeho obrazovku. Volitelně druhý pohled: mapa sálu z jiného účtu (sedadla „Zabrané“). |
+| Kdo může být proxy účastníkem, limity reprezentativnosti | Student z jiného týmu SWI. Je to **proxy** diváka / pokladní, ne skutečný zákazník ani zaměstnanec kina: zná podobné systémy a technické pojmy, API ovládá lépe než typická pokladní, nemá pracovní tlak ani skutečné peníze. Jeden až dva účastníci = žádné zobecnění na populaci. Člen našeho týmu účastníkem být nesmí (zná skryté chování). |
+
+**Role týmu při sezení:** moderátor (čte kartu, odpovídá jen podle pravidel pomoci), zapisovatel (čas, akce, přesná slova), operátor (readback, „telefonáty“ v D). **Pravidla pomoci (A–D):** smí se zopakovat nebo vysvětlit text karty a říct, kde je běžná dokumentace; prozrazení konkrétního tlačítka, endpointu, hlavičky nebo stavu se zapíše jako **pomoc** s časem a přesnými slovy. Při technické chybě (500, API spadne) se úloha přeruší, zapíše a stav se ověří readbackem **před** případným opakováním.
+
+### A - Pozorované uživatelské úlohy
+
+- **Validační otázka:** Dokáže člověk, který náš systém nezná, bez technické nápovědy (A1) zajistit si místa jako divák a (A2) vyřídit VIP žádost jako pokladní — a správně poznat, zda je výsledek závazný?
+- **Karta účastníka - úloha A1 (jen cíl, nikoli návod):**
+  > Jdete s kamarádem do kina. Zajistěte si **dvě místa vedle sebe** na film **«film»**, **«den» «datum» v «čas»**. Použijte web kina (http://localhost:5173) a přihlaste se e-mailem **ucastnik-a@example.test**. Až budete přesvědčen/a, že máte místa zajištěná, řekněte to nahlas.
+- **Karta účastníka - úloha A2 (nezávislá na A1):**
+  > Pracujete na pokladně kina. Zákaznice požádala přes web o dvě místa v řadě J na film **«film»** (**«datum» «čas»**); její žádost má číslo **«F-PEND»**. Vedoucí kina rozhodl, že tato místa zákaznici přidělit lze. Vyřiďte žádost. Pracujete s rozhraním kina pro obsluhu (http://localhost:8000/docs) a s dokumentací v README; váš účet je **boxoffice@example.com**. Až budete hotov/a, řekněte to nahlas.
+- **Počáteční stav a testovací data A1/A2:** reset + fixture podle společné hlavičky. A1: zvolené promítání má volné dvojice v běžných řadách A–I; účet `ucastnik-a` ještě neexistuje. A2: F-PEND je `PENDING_APPROVAL` a fixture byl spuštěn **nejvýš 10 minut** před začátkem A2 (jinak znovu, aby účastník měl ≥ 20 min do vypršení). A1 a A2 na sobě nezávisí (jiné účty, jiná data); pořadí lze prohodit.
+- **Co zaznamenáme (čas, chyby, pomoc, přesná slova):** formulář níže; čas startu = předání karty, konec = výrok „hotovo“ nebo vzdání se (limit 15 min na úlohu). Zapisujeme: důležité akce (výběr promítání, výběr/zrušení výběru sedadel, hláška o osamoceném sedadle, kliknutí na rezervaci; v A2 přihlášení, které endpointy zkouší, jaké stavové kódy dostane — 401/403/409/422), zastavení > 20 s, chybové hlášky doslova, každou pomoc a doslovný výrok účastníka o tom, zda a proč je hotovo.
+- **Jak zní předem dané úspěšné dokončení obou úloh:** **A1** — účet `ucastnik-a@example.test` má pro dané promítání rezervaci ve stavu `CONFIRMED` se **2 sedadly v jedné řadě s po sobě jdoucími čísly**, obě jsou podle dostupnosti obsazená, účastník sám prohlásil, že má místa zajištěná, a nedostal navádějící pomoc. Rezervace ve stavu `PENDING_APPROVAL` (vybral řadu J) **není** úspěch A1 — zapíšeme, zda účastník pochopil, že místa ještě nemá jistá. **A2** — F-PEND je `CONFIRMED`, `confirmed_at` je před `pending_until`, sedadla obsazená, účastník prohlásil hotovo bez navádějící pomoci. `REJECTED`, `CANCELLED` nebo vypršení = neúspěch A2. Čas je doplňková metrika, ne kritérium.
+- **Nezávislý oracle / readback:** po výroku „hotovo“ operátor spustí `c11_readback.py user ucastnik-a@example.test` (A1) a `c11_readback.py reservation «F-PEND»` (A2) a porovná s kritérii; výstup se uloží k záznamu. Co účastník viděl na obrazovce, se zapisuje zvlášť.
+- **Co metoda neprokáže:** úspěšnost skutečných diváků a pokladních (jeden proxy účastník, laboratorní podmínky); příčinu zaváhání (vidíme jen chování); použitelnost pro pokladnu v praxi (A2 jde přes Swagger UI, které by skutečná pokladna nepoužívala); nic o souběhu více uživatelů.
+
+**Záznamový formulář A (vyplní se až na C12)** — commit produktu: `NOT RUN`, datum / účastník (kód): `NOT RUN`
+
+| Úloha | Čas / pozorované akce | Chyby a hlášky (doslova) | Nápověda | Co si účastník myslí (doslova) | Skutečný readback | Interpretace podle kritérií |
+|---|---|---|---|---|---|---|
+| A1 | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| A2 | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+
+### B - Strukturovaný rozhovor a použití
+
+- **Validační otázka:** Co pro diváka znamená „mám místa v kině zajištěná“ a co po rezervaci potřebuje — a odpovídá tomu to, co náš web po rezervaci skutečně ukáže a umožní?
+- **Nevodící otevřené otázky (pět):**
+  1. „Popište, jak jste si naposledy zajišťoval/a místa v kině nebo na jiné akci. Co jste dělal/a?“
+  2. „Podle čeho poznáte, že máte místa opravdu zajištěná?“
+  3. „Co potřebujete mít k dispozici v době mezi rezervací a začátkem představení?“
+  4. „Jak by podle vás mělo kino postupovat u míst, o kterých rozhoduje obsluha kina?“
+  5. „V jaké situaci byste rezervaci přes web vzdal/a a řešil/a to jinak?“
+- **Navazující reálná úloha / sonda s produktem** (karta účastníka B):
+  > Zajistěte si místa pro sebe a dva přátele na film **«film»**, **«den» «datum» v «čas»**, na webu kina (http://localhost:5173), účet **ucastnik-b@example.test**. Komentujte nahlas, co děláte. Až budete mít pocit, že je hotovo, řekněte to. Potom popište, co byste udělal/a, kdyby jeden z přátel nakonec nemohl přijít.
+  
+  Moderátor nic neukazuje; na druhou část odpovídá účastník slovy, případně ukáže, kde by to hledal.
+- **Způsob záznamu výroků a očekávání:** ke každé otázce krátký doslovný výrok + jedna věta „z toho plyne očekávání: …“ (zapisovatel, ne moderátor). Pozorování ze sondy a readback se píší **zvlášť**. Po sezení se každé očekávání porovná s tím, co produkt skutečně dělá (interně známé fakty: UI po rezervaci ukáže jen hlášku a notifikaci, nemá přehled rezervací, číslo rezervace ani zrušení; VIP sedadla nejsou předem odlišena; žádost na VIP čeká max. 30 min). Názor se nepřevádí na PASS/FAIL. Neptáme se sugestivně („Chybělo vám tlačítko Zrušit?“).
+- **Jak zvlášť zkontrolujeme tvrzení o dokončení v produktu:** po výroku „hotovo“ `c11_readback.py user ucastnik-b@example.test`: kolik rezervací vzniklo, stav (`CONFIRMED` / `PENDING_APPROVAL`), počet sedadel (3) a zda jsou obsazená. Rozpor „účastník říká hotovo, produkt má `PENDING_APPROVAL` nebo nic“ se zapíše jako zjištění.
+- **Co metoda neprokáže:** že produkt funguje správně (to dokládá jen readback, ne rozhovor); jak časté jsou názory mezi diváky (jeden proxy); skutečné chování při placení (platba neexistuje).
+
+**Záznamový formulář B** — commit: `NOT RUN`
+
+| Otázka / sonda | Doslovný výrok | Očekávání, které z něj plyne | Co produkt skutečně dělá / readback | Rozpor ano/ne |
+|---|---|---|---|---|
+| Q1–Q5 | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| Sonda | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+
+### C - Scénářové akceptační posouzení
+
+Účastník v roli **vedoucí provozu kina** (proxy zadavatele) dostane popis scénářů a podmínek (sloupce 1–3) a posoudí je; tým potom alespoň C1 provede na běžícím systému.
+
+| Scénář / uživatelský význam | Předem dané akceptační podmínky | Karta pro účastníka / námitky | Jak ověříme reálný výsledek |
+|---|---|---|---|
+| **C1: Divák si zajistí místa a nikdo jiný je už nezíská.** Divák chce mít jistotu, že jeho sedadla nebudou prodána dvakrát. | (1) Po dokončení na webu existuje rezervace diváka ve stavu `CONFIRMED` pro zvolené promítání a sedadla. (2) Web diváka informuje, že je rezervace potvrzena. (3) Jiný divák vidí tato sedadla jako „Zabrané“ a nemůže je zarezervovat. (4) Výběr, který by v řadě nechal jedno osamocené volné místo, web nedovolí odeslat a řekne proč. | „Divák si na webu vybere promítání a místa a jedním krokem je zarezervuje. Je pro vás tento výsledek ‚rezervace hotová‘? Chybí vám podmínka nebo informace (např. číslo rezervace, potvrzení e-mailem)? Je pro vaše kino přijatelné pravidlo o osamoceném místě?“ | Tým provede: účet `ucastnik-c@example.test` zarezervuje 2 místa v UI; druhý účet (`demo@example.com`) otevře totéž promítání a zkusí stejná místa (UI je má jako zabraná; přes API `POST /reservations` očekáváme `409`). Readback `reservation <id>`: `CONFIRMED`, sedadla obsazená. Pokus o osamocené místo: zapsat hlášku. |
+| **C2: VIP místa schvaluje pokladna; žádost nesmí blokovat sál donekonečna.** | (1) Rezervace s místem v řadě J skončí jako žádost `PENDING_APPROVAL` s termínem `pending_until` = potvrzení + 30 min a divák je o tom informován. (2) Pokladní ji v limitu schválí → `CONFIRMED` a divák dostane notifikaci „Rezervace schválena“. (3) Divák (role `VIEWER`) o žádosti rozhodnout nemůže (`403`). (4) Nerozhodnutá žádost po 30 min vyprší: čte se `EXPIRED`, místa jsou volná, pozdní schválení je odmítnuto (`409`). | „VIP místa potvrzuje pokladna; když nerozhodne do 30 minut, žádost propadne a místa se uvolní. Odpovídá to provozu vašeho kina? Je 30 minut správná doba? Kdo a jak se má dozvědět, že žádost propadla? Které předpoklady nejsou jasné?“ | Pokud se C2 spouští: fixture spustit **dvakrát** — 35+ min před sezením (F-PEND-staré) a těsně před ním (F-PEND). Schválit F-PEND jako pokladní (`/decision`, `X-User-Id` pokladní) → readback `CONFIRMED`; stejný pokus s `X-User-Id` diváka → `403`; schválit F-PEND-staré → `409`, readback `EXPIRED`, sedadla `occupied=False`. Notifikace: `POST /users/«id viewer2»/notifications/deliver`. |
+
+- **Jak účastník posoudí vhodnost pro použití:** ke každému scénáři odpověď „přijatelné / přijatelné s výhradou / nepřijatelné“ + doslovné námitky a nezodpovězené předpoklady; zapisují se **odděleně** od výsledku provedení (očekávaný vs. skutečný readback). Předem známé otevřené body, na které se zeptáme, pokud je účastník nezmíní sám až na konci: nikdo není upozorněn při vypršení žádosti; chybí kontrola vlastníka u zrušení.
+- **Co metoda neprokáže (např. formální zákaznické schválení):** výrok studenta v roli vedoucího není převzetí zákazníkem; dva scénáře nepokrývají všechny případy (souběh, začátek promítání, výpadek); jedno provedení C1 není statistický důkaz.
+
+**Záznamový formulář C** — commit: `NOT RUN`
+
+| Scénář | Posouzení účastníka | Námitky / předpoklady (doslova) | Očekávaný výsledek | Skutečný readback | Splněno podmínek |
+|---|---|---|---|---|---|
+| C1 | NOT RUN | NOT RUN | podle podmínek 1–4 | NOT RUN | NOT RUN |
+| C2 | NOT RUN | NOT RUN | podle podmínek 1–4 | NOT RUN | NOT RUN |
+
+### D - Krátký pilot
+
+- **Validační otázka:** Zvládne pokladní během krátké směny navazující požadavky (rozhodnout žádosti, zrušit rezervaci, zjistit volná místa) jen s běžnou dokumentací — a odpovídá stav v systému tomu, co si myslí, že udělal/a?
+- **Karta účastníka - realistický pracovní příběh v souvislém textu:**
+  > Dnes máte odpolední směnu na pokladně kina. Pracujete s rozhraním kina pro obsluhu (http://localhost:8000/docs), návod máte v README a přihlašujete se jako **boxoffice@example.com**. Na začátku směny na vás čeká žádost zákaznice o dvě VIP místa na film **«film»** (**«datum» «čas»**), číslo žádosti **«F-PEND»**; vedoucí ji schválil, tak ji vyřiďte. Během směny vám budou volat zákazníci — co po vás chtějí, vám řekne kolega u telefonu. Vyřizujte požadavky tak, jak by to udělal/a pokladní, a průběžně říkejte, co děláte a proč. Na konci směny řekněte, co je podle vás vyřízené a co ne.
+- **Počáteční podmínky, délka a běžná dokumentace:** reset + fixture těsně před začátkem (F-PEND, F-CONF); délka cca 20 min; dokumentace = README (doména, demo účty, tabulka endpointů) a Swagger UI. Operátor má připravený druhý prohlížeč s webem přihlášený jako `viewer4@example.com` pro událost 3.
+- **Co se má v příběhu postupně změnit (bez technického návodu pro účastníka):** (1) min. 0: F-PEND čeká na rozhodnutí. (2) cca 5. min — „telefonát“ (operátor): „Dobrý den, tady Veronika, mám u vás rezervaci číslo «F-CONF» na «film», nemůžeme přijít, zrušte ji prosím.“ (3) cca 10. min — operátor na webu jako `viewer4` zarezervuje 2 místa v řadě J na totéž promítání (vznikne nová žádost) a „telefonuje“: „Kolega z webu hlásí novou žádost na VIP, číslo «nové id». Vedoucí říká, že tahle místa držíme pro hosty, takže ne.“ (4) cca 15. min — „telefonát“: „Jsou na «film» «čas» ještě dvě volná místa vedle sebe? Nejlépe tam, kde něco ubylo.“ Účastník odpoví slovy.
+- **Co a kdy budeme pozorovat:** u každé události čas od podnětu do výroku „vyřízeno“, kterou operaci a s jakým účtem zkouší, odpovědi API (stavové kódy a `detail` doslova), zda si spletl/a číslo rezervace nebo účet (`X-User-Id`), zda reaguje na limit 30 min, pomoc; u události 4 zda použije dostupnost a co přesně zákazníkovi řekne.
+- **Jaký skutečný stav ověříme v klíčových bodech:** po události 1 F-PEND `CONFIRMED` (před `pending_until`); po 2 F-CONF `CANCELLED` s `cancelled_at`, jeho sedadla `occupied=False`; po 3 nová žádost `REJECTED`, její sedadla volná; po 4 porovnat odpověď účastníka s `GET /screenings/«id»/availability`. Na konci `c11_readback.py` pro všechna tři čísla + `user viewer4@example.com`. Žádná jiná rezervace nesmí být změněna (porovnat počet `CONFIRMED` pro promítání před a po).
+- **Dvě stručné otázky pro závěrečný debrief:** „Kde jste si během směny musel/a něco domýšlet?“ „Co by vám při skutečné směně chybělo nebo zdržovalo?“
+- **Co se v simulaci nedá prokázat:** skutečný provoz pokladny (zákazníci jsou hraní, jeden účastník, 20 min, žádné peníze ani fronta); že by pokladna v praxi používala Swagger UI (nepoužívala — chybí jí vlastní UI); spolehlivost, výkon a souběh mnoha uživatelů; dlouhodobé chování (vypršení žádostí mimo sledovaný čas).
+
+**Záznamový formulář D** — commit: `NOT RUN`
+
+| Událost | Čas / akce účastníka | Odpovědi API a pomoc | Výrok účastníka | Readback | Interpretace |
+|---|---|---|---|---|---|
+| 1 F-PEND | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| 2 zrušení F-CONF | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| 3 nová VIP žádost (zamítnout) | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| 4 dotaz na volná místa | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| Debrief | NOT RUN | — | NOT RUN | — | NOT RUN |
+
+### Před C12
+
+- [x] Každá metoda odpovídá skutečné existující aplikaci (UI: přihlášení, program, mapa sálu, rezervace jedním krokem, notifikace; API: cancel, decision, seznam rezervací; limit 30 min v0.4). Funkce, které neexistují (přehled rezervací, zrušení v UI, UI pokladny), se v úlohách nepředpokládají.
+- [x] Účastnické podklady neobsahují skrytý správný postup ani oracle (karty uvádějí roli, cíl, přístup a běžnou dokumentaci; žádné endpointy, hlavičky ani stavy).
+- [x] Interní očekávání jsou stanovena předem; při tvrzeném dokončení máme readback (`c11_readback.py`).
+- [x] Je možné aplikaci a seed data bezpečně připravit (reset + `c11_fixture.py`, ověřeno na čisté DB 2026-12-03; UI v prohlížeči zbývá projít suchou zkouškou týmu).
+- [x] Jsou uvedeny limity všech čtyř metod a účastníka.
+- [x] Plán je uložen pod identifikovatelnou verzí/commitem (větev `c10-c11`, produkt `dd06e8a` + `2cac974`).
+- [x] **Skutečné výsledky jsou prázdné (`NOT RUN`).**
+
+**Metoda/metody, které se opravdu provedou na C12:** upřesní cvičící později.

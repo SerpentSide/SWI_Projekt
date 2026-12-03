@@ -1,0 +1,160 @@
+# C10 trial transcript (client side). Times UTC. Test instance: uvicorn on 127.0.0.1:8010, CINEMA_DB=/home/user/c10/run/cinema.sqlite3 (disposable copy, fresh demo data).
+# Client: python urllib (api.py); state checks: a separate read-only sqlite3 connection (dbcheck.py).
+# Run 1 = code dd06e8a (no app log). Run 2 = dd06e8a + interim store_error handler. Run 3 = final code of the C10 commit (applog.py).
+
+######## RUN 1 (dd06e8a)
+== T1 successful confirm (expected: create 201 DRAFT, confirm 200 CONFIRMED, DB row + both seat rows CONFIRMED, seats occupied)
+[07:00:14.278Z] POST /reservations {"user_id": 9, "screening_id": 4, "seat_ids": [11, 12]} -> 201 {"reservation_id":1460,"state":"DRAFT","hold_until":"2026-12-03T07:15:14Z"}
+[07:00:17.013Z] POST /reservations/1460/confirm  -> 200 {"reservation_id":1460,"state":"CONFIRMED"}
+[07:00:17.081Z] GET /reservations/1460  -> 200 {"id":1460,"user_id":9,"screening_id":4,"state":"CONFIRMED","hold_until":"2026-12-03T07:15:14Z","created_at":"2026-12-03T07:00:14.276Z","confirmed_at":"2026-12-03T07:00:17Z","cancelled_at":null,"pending_until":null,"seats":[{"id":11,"row_label":"B","seat_number":1},{"id":12,"row_label":"B","seat_num...
+availability seats 11,12,13 occupied: [(11, True), (12, True), (13, False)]
+reservations total: 1460
+reservation 1460 (1460, 9, 4, 'CONFIRMED', '2026-12-03T07:00:17Z') [(11, 'CONFIRMED'), (12, 'CONFIRMED')]
+seats 11-13 of screening 4: [(1460, 11, 'CONFIRMED'), (1460, 12, 'CONFIRMED')]
+double-CONFIRMED seats: []
+[07:00:17.223Z] POST /users/9/notifications/deliver  -> 200 [{"id":1,"kind":"RESERVATION_CONFIRMED","title":"Rezervace potvrzena","body":"Odyssea, 5. 12. 11:15, Hall 1, sedadla B1, B2","created_at":"2026-12-03T07:00:17.012Z"}]
+== T2 collision (expected: 409 'Seats already taken: [12]', no new reservation row, 1460 unchanged, no double CONFIRMED)
+[07:00:21.068Z] POST /auth/login {"email": "c10-tester-b@example.test"} -> 200 {"user_id":10,"email":"c10-tester-b@example.test","role":"VIEWER"}
+[07:00:21.132Z] POST /reservations {"user_id": 10, "screening_id": 4, "seat_ids": [12, 13]} -> 409 {"detail":"Seats already taken: [12]"}
+reservations total: 1460
+reservation 1460 (1460, 9, 4, 'CONFIRMED', '2026-12-03T07:00:17Z') [(11, 'CONFIRMED'), (12, 'CONFIRMED')]
+seats 11-13 of screening 4: [(1460, 11, 'CONFIRMED'), (1460, 12, 'CONFIRMED')]
+double-CONFIRMED seats: []
+== T2b setup: draft by user 9 on E1,E2 that will be left to expire (hold 15 min), for the confirm-time overlap
+[07:00:33.221Z] POST /reservations {"user_id": 9, "screening_id": 4, "seat_ids": [41, 42]} -> 201 {"reservation_id":1461,"state":"DRAFT","hold_until":"2026-12-03T07:15:33Z"}
+== T3 setup: draft by user 10 on E9,E10 created before the outage
+[07:00:33.283Z] POST /reservations {"user_id": 10, "screening_id": 4, "seat_ids": [49, 50]} -> 201 {"reservation_id":1462,"state":"DRAFT","hold_until":"2026-12-03T07:15:33Z"}
+== T3 outage (expected: confirm fails with 5xx, no state change; after restore the draft is still DRAFT and one confirm succeeds)
+[07:00:37.839Z] OUTAGE START: cinema.sqlite3 moved to backup/, a directory put in its place
+[07:00:37.895Z] GET /health  -> 200 {"status":"ok"}
+[07:00:37.952Z] POST /reservations/1462/confirm  -> 500 Internal Server Error
+[07:00:38.012Z] GET /reservations/1462  -> 500 Internal Server Error
+[07:00:38.027Z] OUTAGE END: file restored
+-- state check before any retry:
+reservations total: 1462
+reservation 1462 (1462, 10, 4, 'DRAFT', None) [(49, 'DRAFT'), (50, 'DRAFT')]
+seats 11-13 of screening 4: [(1460, 11, 'CONFIRMED'), (1460, 12, 'CONFIRMED')]
+double-CONFIRMED seats: []
+-- after restore: state was DRAFT (checked above), so ONE confirm, no blind retry
+[07:00:53.469Z] GET /health  -> 200 {"status":"ok"}
+[07:00:53.531Z] POST /reservations/1462/confirm  -> 200 {"reservation_id":1462,"state":"CONFIRMED"}
+reservations total: 1462
+reservation 1462 (1462, 10, 4, 'CONFIRMED', '2026-12-03T07:00:53Z') [(49, 'CONFIRMED'), (50, 'CONFIRMED')]
+double-CONFIRMED seats: []
+
+######## RUN 2 (interim: store_error only)
+== T4 restart (expected: clean shutdown, startup without re-seeding, 1460/1462 still CONFIRMED, a new create+confirm works)
+[07:01:23.813Z] SIGINT to uvicorn pid 893
+[07:01:25.683Z] process exited
+reservations total: 1462
+reservation 1460 (1460, 9, 4, 'CONFIRMED', '2026-12-03T07:00:17Z') [(11, 'CONFIRMED'), (12, 'CONFIRMED')]
+reservation 1462 (1462, 10, 4, 'CONFIRMED', '2026-12-03T07:00:53Z') [(49, 'CONFIRMED'), (50, 'CONFIRMED')]
+double-CONFIRMED seats: []
+[07:01:25.705Z] start (code with the C10 log event)
+./start.sh: line 4: run/server2.log: No such file or directory
+[07:01:36.169Z] GET /reservations/1460  -> ERR URLError(ConnectionRefusedError(111, 'Connection refused'))
+[07:01:36.233Z] GET /reservations/1462  -> ERR URLError(ConnectionRefusedError(111, 'Connection refused'))
+[07:01:36.292Z] POST /reservations {"user_id": 10, "screening_id": 4, "seat_ids": [81, 82]} -> ERR URLError(ConnectionRefusedError(111, 'Connection refused'))
+(first start attempt failed: wrong relative log path in the trial script, the server was not started; repeated:)
+[07:01:39.682Z] start (code with the C10 log event)
+[07:01:40.189Z] GET /reservations/1460  -> 200 {"id":1460,"user_id":9,"screening_id":4,"state":"CONFIRMED","hold_until":"2026-12-03T07:15:14Z","created_at":"2026-12-03T07:00:14.276Z","confirmed_at":"2026-12-03T07:00:17Z","cancelled_at":null,"pending_until":null,"seats":[{"id":11,"row_label":"B","seat_number":1},{"id":12,"row_label":"B","seat_num...
+[07:01:40.257Z] GET /reservations/1462  -> 200 {"id":1462,"user_id":10,"screening_id":4,"state":"CONFIRMED","hold_until":"2026-12-03T07:15:33Z","created_at":"2026-12-03T07:00:33.281Z","confirmed_at":"2026-12-03T07:00:53Z","cancelled_at":null,"pending_until":null,"seats":[{"id":49,"row_label":"E","seat_number":9},{"id":50,"row_label":"E","seat_nu...
+[07:01:40.323Z] POST /reservations {"user_id": 10, "screening_id": 4, "seat_ids": [81, 82]} -> 201 {"reservation_id":1463,"state":"DRAFT","hold_until":"2026-12-03T07:16:40Z"}
+[07:01:46.284Z] POST /reservations/1463/confirm  -> 200 {"reservation_id":1463,"state":"CONFIRMED"}
+reservation 1463 (1463, 10, 4, 'CONFIRMED', '2026-12-03T07:01:46Z') [(81, 'CONFIRMED'), (82, 'CONFIRMED')]
+== T3 repeated with the C10 log event
+[07:01:46.362Z] POST /reservations {"user_id": 9, "screening_id": 4, "seat_ids": [91, 92]} -> 409 {"detail":"Seats already taken: [91]"}
+[07:01:46.373Z] OUTAGE START
+[07:01:46.426Z] GET /health  -> 200 {"status":"ok"}
+[07:01:46.496Z] POST /reservations/1464/confirm  -> 500 {"detail":"Reservation store unavailable; check the reservation state before retrying"}
+[07:01:46.553Z] GET /reservations/1464  -> 500 {"detail":"Reservation store unavailable; check the reservation state before retrying"}
+[07:01:46.567Z] OUTAGE END
+reservation 1464 None []
+[07:01:46.637Z] POST /reservations/1464/confirm  -> 404 {"detail":"Reservation not found"}
+reservations total: 1463
+reservation 1464 None []
+double-CONFIRMED seats: []
+== T3 repeated with the C10 log event (second attempt: the first picked a taken seat in setup, so there was no draft to confirm)
+[07:01:50.639Z] POST /reservations {"user_id": 9, "screening_id": 4, "seat_ids": [71, 72]} -> 201 {"reservation_id":1464,"state":"DRAFT","hold_until":"2026-12-03T07:16:50Z"}
+[07:01:54.398Z] OUTAGE START
+[07:01:54.461Z] GET /health  -> 200 {"status":"ok"}
+[07:01:54.542Z] POST /reservations/1464/confirm  -> 500 {"detail":"Reservation store unavailable; check the reservation state before retrying"}
+[07:01:54.594Z] GET /reservations/1464  -> 500 {"detail":"Reservation store unavailable; check the reservation state before retrying"}
+[07:01:54.606Z] OUTAGE END
+-- state before any retry:
+reservation 1464 (1464, 9, 4, 'DRAFT', None) [(71, 'DRAFT'), (72, 'DRAFT')]
+[07:01:54.672Z] POST /reservations/1464/confirm  -> 200 {"reservation_id":1464,"state":"CONFIRMED"}
+reservations total: 1464
+reservation 1464 (1464, 9, 4, 'CONFIRMED', '2026-12-03T07:01:54Z') [(71, 'CONFIRMED'), (72, 'CONFIRMED')]
+double-CONFIRMED seats: []
+
+######## RUN 3 (final code)
+== Final-code run (applog.py). T4 restart: stop the server that ran the interim code, start the final code
+[07:07:19.350Z] SIGINT to uvicorn pid 1628
+[07:07:20.815Z] process exited
+reservations total: 1464
+reservation 1460 (1460, 9, 4, 'CONFIRMED', '2026-12-03T07:00:17Z') [(11, 'CONFIRMED'), (12, 'CONFIRMED')]
+reservation 1462 (1462, 10, 4, 'CONFIRMED', '2026-12-03T07:00:53Z') [(49, 'CONFIRMED'), (50, 'CONFIRMED')]
+reservation 1463 (1463, 10, 4, 'CONFIRMED', '2026-12-03T07:01:46Z') [(81, 'CONFIRMED'), (82, 'CONFIRMED')]
+reservation 1464 (1464, 9, 4, 'CONFIRMED', '2026-12-03T07:01:54Z') [(71, 'CONFIRMED'), (72, 'CONFIRMED')]
+double-CONFIRMED seats: []
+[07:07:20.844Z] start
+[07:07:21.388Z] GET /reservations/1460  -> 200 {"id":1460,"user_id":9,"screening_id":4,"state":"CONFIRMED","hold_until":
+[07:07:21.448Z] GET /reservations/1462  -> 200 {"id":1462,"user_id":10,"screening_id":4,"state":"CONFIRMED","hold_until"
+[07:07:21.524Z] GET /reservations/1463  -> 200 {"id":1463,"user_id":10,"screening_id":4,"state":"CONFIRMED","hold_until"
+[07:07:21.581Z] GET /reservations/1464  -> 200 {"id":1464,"user_id":9,"screening_id":4,"state":"CONFIRMED","hold_until":
+[07:07:21.640Z] POST /reservations {"user_id": 10, "screening_id": 4, "seat_ids": [59, 60]} -> 201 {"reservation_id":1465,"state":"DRAFT","hold_until":"2026-12-03T07:22:21Z"}
+== Final code: T1 confirm
+[07:07:26.380Z] POST /reservations/1465/confirm  -> 200 {"reservation_id":1465,"state":"CONFIRMED"}
+reservation 1465 (1465, 10, 4, 'CONFIRMED', '2026-12-03T07:07:26Z') [(59, 'CONFIRMED'), (60, 'CONFIRMED')]
+== Final code: T2 collision on F10 (taken by 1465)
+[07:07:26.459Z] POST /reservations {"user_id": 9, "screening_id": 4, "seat_ids": [60]} -> 409 {"detail":"Seats already taken: [60]"}
+reservations total: 1465
+== Final code: T3 outage
+[07:07:26.536Z] POST /reservations {"user_id": 9, "screening_id": 4, "seat_ids": [23, 24]} -> 422 {"detail":"Selection would leave a single isolated free seat in row C"}
+(setup retried: C3,C4 would orphan C2 -> 422; use C2,C3)
+[07:07:29.072Z] POST /reservations {"user_id": 9, "screening_id": 4, "seat_ids": [22, 23]} -> 201 {"reservation_id":1466,"state":"DRAFT","hold_until":"2026-12-03T07:22:29Z"}
+[07:07:33.822Z] OUTAGE START
+[07:07:33.881Z] GET /health  -> 200 {"status":"ok"}
+[07:07:33.946Z] POST /reservations/1466/confirm  -> 500 {"detail":"Reservation store unavailable; check the reservation state before retrying"}
+[07:07:33.963Z] OUTAGE END
+-- state before any retry:
+reservation 1466 (1466, 9, 4, 'DRAFT', None) [(22, 'DRAFT'), (23, 'DRAFT')]
+[07:07:34.049Z] POST /reservations/1466/confirm  -> 200 {"reservation_id":1466,"state":"CONFIRMED"}
+reservations total: 1466
+reservation 1466 (1466, 9, 4, 'CONFIRMED', '2026-12-03T07:07:34Z') [(22, 'CONFIRMED'), (23, 'CONFIRMED')]
+double-CONFIRMED seats: []
+== Final code: T4 restart
+[07:07:34.088Z] SIGINT
+[07:07:35.856Z] exited
+[07:07:36.296Z] started
+[07:07:36.346Z] GET /reservations/1460  -> 200 {"id":1460,"user_id":9,"screening_id":4,"state":"CONFIRMED","ho
+[07:07:36.421Z] GET /reservations/1465  -> 200 {"id":1465,"user_id":10,"screening_id":4,"state":"CONFIRMED","h
+[07:07:36.523Z] GET /reservations/1466  -> 200 {"id":1466,"user_id":9,"screening_id":4,"state":"CONFIRMED","ho
+== Final code: T4b hard stop (SIGKILL, no shutdown hook) right after a confirm
+[07:07:39.745Z] POST /reservations {"user_id": 10, "screening_id": 4, "seat_ids": [99, 100]} -> 201 {"reservation_id":1467,"state":"DRAFT","hold_until":"2026-12-03T07:22:39Z"}
+(J9,J10 are VIP seats, so the confirm ends PENDING_APPROVAL; kept: it also exercises the decision audit line)
+[07:07:44.364Z] POST /reservations/1467/confirm  -> 200 {"reservation_id":1467,"state":"PENDING_APPROVAL"}
+[07:07:44.375Z] SIGKILL pid 3033
+cinema.sqlite3
+pid
+server1.log
+server2.log
+server3.log
+server4.log
+reservation 1467 (1467, 10, 4, 'PENDING_APPROVAL', None) [(99, 'PENDING_APPROVAL'), (100, 'PENDING_APPROVAL')]
+[07:07:45.348Z] started
+[07:07:45.402Z] GET /reservations/1467  -> 200 {"id":1467,"user_id":10,"screening_id":4,"state":"PENDING_APPROVAL","hold_until":"2026-12-03T07:22:39Z","created_at":"2026-12-03T07:07:39.743Z","confirmed_at":null,"cancelled_at":null,"pending_until":"2026-12-03T0
+[07:07:45.462Z] POST /auth/login {"email": "boxoffice@example.com"} -> 200 {"user_id":7,"email":"boxoffice@example.com","role":"BOX_OFFICE"}
+[07:07:45.532Z] POST /reservations/1467/decision {"decision": "approve"} -> 200 {"reservation_id":1467,"state":"CONFIRMED"}
+reservation 1467 (1467, 10, 4, 'CONFIRMED', '2026-12-03T07:07:45Z') [(99, 'CONFIRMED'), (100, 'CONFIRMED')]
+== Confirm-time overlap (final code). Draft 1461 (user 9, E1+E2) was created 07:00:33Z, hold_until 07:15:33Z, never confirmed.
+Expected: after the hold, the seats are free; user 10 takes them (CONFIRMED); the late confirm of 1461 is refused with 409; no seat CONFIRMED twice.
+[07:15:48.927Z] GET /reservations/1461  -> 200 {"id":1461,"user_id":9,"screening_id":4,"state":"EXPIRED","hold_until":"2026-12-03T07:15:33Z"
+[07:15:48.992Z] POST /reservations {"user_id": 10, "screening_id": 4, "seat_ids": [41, 42]} -> 201 {"reservation_id":1468,"state":"DRAFT","hold_until":"2026-12-03T07:30:48Z"}
+[07:15:51.322Z] POST /reservations/1468/confirm  -> 200 {"reservation_id":1468,"state":"CONFIRMED"}
+[07:15:51.392Z] POST /reservations/1461/confirm  -> 409 {"detail":"Cannot confirm a EXPIRED reservation"}
+reservations total: 1468
+reservation 1461 (1461, 9, 4, 'DRAFT', None) [(41, 'DRAFT'), (42, 'DRAFT')]
+reservation 1468 (1468, 10, 4, 'CONFIRMED', '2026-12-03T07:15:51Z') [(41, 'CONFIRMED'), (42, 'CONFIRMED')]
+double-CONFIRMED seats: []

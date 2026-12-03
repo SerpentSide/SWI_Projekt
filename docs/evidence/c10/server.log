@@ -1,0 +1,125 @@
+# uvicorn stdout/stderr per server process, concatenated in order. server1 = dd06e8a (no app log): the outage traceback is shortened to its first and last lines here; the full ~100-line traceback is identical for both 500s. server2 = interim code; server3-5 = final code.
+
+######## server1.log
+INFO:     Started server process [893]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)
+INFO:     127.0.0.1:49578 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47254 - "GET /screenings/4/availability HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51106 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51110 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:58090 - "POST /reservations/1460/confirm HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58096 - "GET /reservations/1460 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58108 - "GET /screenings/4/availability HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58116 - "POST /users/9/notifications/deliver HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58126 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58140 - "POST /reservations HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:59926 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59938 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:45922 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:45932 - "POST /reservations/1462/confirm HTTP/1.1" 500 Internal Server Error
+ERROR:    Exception in ASGI application
+  ... (traceback through uvicorn/starlette/fastapi frames) ...
+  File "/home/user/swi_projekt/src/cinema/db.py", line 24, in connect
+sqlite3.OperationalError: unable to open database file
+INFO:     127.0.0.1:45946 - "GET /reservations/1462 HTTP/1.1" 500 Internal Server Error
+ERROR:    Exception in ASGI application
+  ... (traceback through uvicorn/starlette/fastapi frames) ...
+  File "/home/user/swi_projekt/src/cinema/db.py", line 24, in connect
+sqlite3.OperationalError: unable to open database file
+INFO:     127.0.0.1:48924 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:48940 - "POST /reservations/1462/confirm HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [893]
+
+######## server2.log
+INFO:     Started server process [1628]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)
+INFO:     127.0.0.1:34422 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34436 - "GET /reservations/1460 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34444 - "GET /reservations/1462 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34450 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:57844 - "POST /reservations/1463/confirm HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57848 - "POST /reservations HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:57860 - "GET /health HTTP/1.1" 200 OK
+2026-12-03T07:01:46Z ERROR cinema store_error op=POST /reservations/{reservation_id}/confirm error=OperationalError: unable to open database file at=db.py:24 outcome=500
+INFO:     127.0.0.1:57862 - "POST /reservations/1464/confirm HTTP/1.1" 500 Internal Server Error
+2026-12-03T07:01:46Z ERROR cinema store_error op=GET /reservations/{reservation_id} error=OperationalError: unable to open database file at=db.py:24 outcome=500
+INFO:     127.0.0.1:57866 - "GET /reservations/1464 HTTP/1.1" 500 Internal Server Error
+INFO:     127.0.0.1:57872 - "POST /reservations/1464/confirm HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:57878 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:57888 - "GET /health HTTP/1.1" 200 OK
+2026-12-03T07:01:54Z ERROR cinema store_error op=POST /reservations/{reservation_id}/confirm error=OperationalError: unable to open database file at=db.py:24 outcome=500
+INFO:     127.0.0.1:57904 - "POST /reservations/1464/confirm HTTP/1.1" 500 Internal Server Error
+2026-12-03T07:01:54Z ERROR cinema store_error op=GET /reservations/{reservation_id} error=OperationalError: unable to open database file at=db.py:24 outcome=500
+INFO:     127.0.0.1:57910 - "GET /reservations/1464 HTTP/1.1" 500 Internal Server Error
+INFO:     127.0.0.1:57918 - "POST /reservations/1464/confirm HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1628]
+
+######## server3.log
+INFO:     Started server process [2928]
+INFO:     Waiting for application startup.
+2026-12-03T07:07:21Z INFO cinema startup db=/home/user/c10/run/cinema.sqlite3 action=opened roles_added=False pending_until_added=False screenings_added=0
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)
+INFO:     127.0.0.1:42334 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:42344 - "GET /reservations/1460 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:42360 - "GET /reservations/1462 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:42368 - "GET /reservations/1463 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:42370 - "GET /reservations/1464 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:42382 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:39936 - "POST /reservations/1465/confirm HTTP/1.1" 200 OK
+INFO:     127.0.0.1:39946 - "POST /reservations HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:39954 - "POST /reservations HTTP/1.1" 422 Unprocessable Content
+INFO:     127.0.0.1:39964 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:39966 - "GET /health HTTP/1.1" 200 OK
+2026-12-03T07:07:33Z ERROR cinema store_error op=POST /reservations/{reservation_id}/confirm error=OperationalError: unable to open database file at=db.py:24 outcome=500
+INFO:     127.0.0.1:39974 - "POST /reservations/1466/confirm HTTP/1.1" 500 Internal Server Error
+INFO:     127.0.0.1:39990 - "POST /reservations/1466/confirm HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+2026-12-03T07:07:34Z INFO cinema shutdown db=/home/user/c10/run/cinema.sqlite3
+INFO:     Application shutdown complete.
+INFO:     Finished server process [2928]
+
+######## server4.log
+INFO:     Started server process [3033]
+INFO:     Waiting for application startup.
+2026-12-03T07:07:36Z INFO cinema startup db=/home/user/c10/run/cinema.sqlite3 action=opened roles_added=False pending_until_added=False screenings_added=0
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)
+INFO:     127.0.0.1:38318 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38334 - "GET /reservations/1460 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38340 - "GET /reservations/1465 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38352 - "GET /reservations/1466 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38364 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:38366 - "POST /reservations/1467/confirm HTTP/1.1" 200 OK
+
+######## server5.log
+INFO:     Started server process [3074]
+INFO:     Waiting for application startup.
+2026-12-03T07:07:45Z INFO cinema startup db=/home/user/c10/run/cinema.sqlite3 action=opened roles_added=False pending_until_added=False screenings_added=0
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)
+INFO:     127.0.0.1:38404 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38416 - "GET /reservations/1467 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38430 - "POST /auth/login HTTP/1.1" 200 OK
+2026-12-03T07:07:45Z INFO cinema decision reservation=1467 decision=approve by=BOX_OFFICE outcome=CONFIRMED
+INFO:     127.0.0.1:38432 - "POST /reservations/1467/decision HTTP/1.1" 200 OK
+INFO:     127.0.0.1:41140 - "GET /reservations/1461 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:41150 - "POST /reservations HTTP/1.1" 201 Created
+INFO:     127.0.0.1:41166 - "POST /reservations/1468/confirm HTTP/1.1" 200 OK
+INFO:     127.0.0.1:41174 - "POST /reservations/1461/confirm HTTP/1.1" 409 Conflict
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+2026-12-03T07:15:51Z INFO cinema shutdown db=/home/user/c10/run/cinema.sqlite3
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3074]
