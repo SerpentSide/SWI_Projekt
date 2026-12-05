@@ -258,8 +258,8 @@ risk.
 > **Status of this card.** Written down on 2026-11-24 together with its implementation (branch `c89`,
 > C09), from the team's C08 analysis. The analysis was done on the C08 reporting baseline `afd8a17`; the
 > code was unchanged in the lifecycle until `3b8f4bf` (PR #15 only added roles and the demo top-up), so
-> `3b8f4bf` is the before baseline used below. **The peer review line is a placeholder until a second team
-> member fills it in.** Test records are in [`evidence-and-evolution.md`](evidence-and-evolution.md),
+> `3b8f4bf` is the before baseline used below. **The decision was not peer-reviewed by a second team
+> member** (see the peer reviewer line below). Test records are in [`evidence-and-evolution.md`](evidence-and-evolution.md),
 > "C08 - Before baseline and TC-C08-01/02" and "C09 - Integration, CI and Release Record".
 
 **Request source and concrete project need.** Box office (stakeholder: cinema operator). A VIP-row (`J`)
@@ -328,13 +328,13 @@ with `tests/test_architecture.py`: only `reservations.py` (and the demo seeder, 
 **Inaction consequences / feasible compensation.** VIP seats stay blocked for days by abandoned requests
 and can be approved after the viewer has left; compensation would be manual rejects by the box office (C).
 
-**Peer reviewer and challenged assumption.** _PLACEHOLDER — to be filled in by a second team member
-(name, date, the assumption they challenged, e.g. "is a 30:00 approve late?" or "fail-closed for legacy
-rows")._
+**Peer reviewer and challenged assumption.** **Not done.** No second team member reviewed this card. The
+assumptions a reviewer would have challenged stay unchallenged: is an approve at exactly 30:00 already late
+(AC-03), and is it right that legacy pending rows without a deadline expire on upgrade (fail-closed).
 
 **Decision.** **ACCEPT option A** — proposed by Š. Adámek (owner), 2026-11-24. Rationale: meets every AC with
 the smallest delta and follows the existing lazy-expiry design; B's proactive behaviour was not requested.
-_Team confirmation pending (see peer reviewer line and the v0.4 sign-off in `diagrams.md`)._
+Not confirmed by the rest of the team: no peer review, and the v0.4 sign-off in `diagrams.md` is unticked.
 
 **If ACCEPT: smallest change and acceptance tests to perform in C09.** Delta: `pending_until` column +
 upgrade, confirm writes it, `effective_state` and `OCCUPIED_SEATS_SQL` compare it, spec/diagrams v0.4.

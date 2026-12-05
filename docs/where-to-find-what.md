@@ -15,7 +15,7 @@ Cesty jsou relativní k repu. Nic zde není nové tvrzení, vše odkazuje na exi
 | C08 Change Card CR-C08 (limit 30 min na schválení, v0.4): požadavek, AC, impact, varianty, rozhodnutí | `docs/intent-and-change.md`, sekce "C08 / CR-C08" |
 | všechna architektonická rozhodnutí (ADR-001..009) + AS-IS trace | `docs/architecture-and-decisions.md` |
 | drivery, alternativy, pohledy, TO-BE, delta | `docs/c03-architecture.md` |
-| důkazy (spike, C02 běh, C03 ověření, proč chybí C04, C05, před C06, C08 testy, C09 release record, commity/tagy) | `docs/evidence-and-evolution.md` |
+| důkazy (spike, C02 běh, C03 ověření, proč chybí C04, C05, před C06, C07/C08 rizika, C08 testy, C09 release record, commity/tagy) | `docs/evidence-and-evolution.md` |
 
 ## 2. Rozhodnutí (ADR) → kde jsou v kódu
 
@@ -106,5 +106,6 @@ AS-IS stav před refaktoringem: `docs/architecture-and-decisions.md`, Část A (
 | C09: implementace CR-C08, testy, CI, clean checkout, release kandidát (CONDITIONAL) | `evidence-and-evolution.md`, "C09 - Integration, CI and Release Record"; logy v `docs/evidence/c09/` |
 | C10: provozní situace (potvrzení, kolize, výpadek DB, restart) a logování; co se loguje a proč | `evidence-and-evolution.md`, "C10 - Operations and logs record"; `src/cinema/applog.py`; `tests/test_c10_logging.py`; záznamy v `docs/evidence/c10/` |
 | C11: plán validace A–D (Výsledky `NOT RUN`) | `evidence-and-evolution.md`, "C11 - Plán validace"; příprava dat a readback `docs/evidence/c11/` |
-| C12  vyplnění otázek A +  B s netechnickým účastníkem, předpovězené problémy P1–P10; | `docs/evidence/c12/C12_P1.md` (účastník P1; aplikace, readback a hlášky skutečné;); přeneseno do C11 formulářů A a B |
+| C12: provedená validace s účastníkem P1 (úloha A1 + pět otázek B), zjištění P1–P10, rozhodnutí, omezení | `docs/evidence/c12/C12_P1.md`; přeneseno do C11 formulářů A a B |
+| C07/C08 B: Risk Assessment (R-01, R-02, R-04, R-07, issues I-01, I-02, I-04); A a C jako PPTX | `evidence-and-evolution.md`, "C07/C08 - B. Risk Assessment"; `docs/evidence/c08/` |
 | Tagy: `c02-v0.2` = `36b7571`, `c03-architecture` = `817fdd2`, `c05-dd` = `44967dd` (stejný strom jako `0c810ce` na `main`) | `git tag` |

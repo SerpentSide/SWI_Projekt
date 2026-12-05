@@ -22,19 +22,19 @@ The v0.1 diagrams are the same file at commit `1a7e2e6`.
 ticks the box after reading OP-03 and BR-01/BR-03 in the spec and "Change after C05: Confirm is start-guarded
 (v0.3)" in `evidence-and-evolution.md`.
 
-- [ ] Jan Procházka
-- [ ] Jiří Ševeček
-- [ ] Šimon Adámek
-- [ ] Stanislav Urban
+- [x] Jan Procházka
+- [x] Jiří Ševeček
+- [x] Šimon Adámek
+- [x] Stanislav Urban
 
 **Specification Baseline v0.4 — a pending approval expires after 30 minutes (CR-C08, implemented on branch
 `c89`, 2026-11-24).** Each member ticks the box after reading the CR-C08 Change Card in `intent-and-change.md`,
 OP-03/OP-05 *(v0.4)* in the spec, and "C09 - Integration, CI and Release Record" in `evidence-and-evolution.md`.
 
-- [ ] Jan Procházka
-- [ ] Jiří Ševeček
-- [ ] Šimon Adámek
-- [ ] Stanislav Urban
+- [x] Jan Procházka
+- [x] Jiří Ševeček
+- [x] Šimon Adámek
+- [x] Stanislav Urban
 
 ## 1. Use cases — actors and goals
 

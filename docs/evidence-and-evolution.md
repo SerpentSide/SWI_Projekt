@@ -540,6 +540,43 @@ else's reservation) and that login is by e-mail only. `3b8f4bf` with `python -m 
 
 ---
 
+## C07/C08 - B. Risk Assessment
+
+Reporting baseline: tag `cp1-report` (= `3b8f4bf` on `main`; the slides cite `b9d5fc6`, the roles commit of PR #15
+before the merge), report date 2026-11-02, the same baseline as A (`docs/evidence/c08/A-technical-design-review.pptx`)
+and C (`docs/evidence/c08/C-project-status.pptx`, slides 03–05). Classification by the C07/C08 assignment: L and I 1–3,
+priority = L × I (1–2 LOW, 3–4 MEDIUM, 6–9 HIGH). Actual residual stays `NOT VERIFIED` until the treatment has evidence.
+
+### Risk register (state at the reporting baseline, 2026-11-02)
+
+| ID / category | Cause → uncertain event → consequence | Initial L / I → priority (why) | Strategy | Treatment, owner, due | Treatment evidence | Expected residual | Actual residual | Acceptance owner / contingency | Monitoring / trigger |
+|---|---|---|---|---|---|---|---|---|---|
+| **R-01** Technical / Quality | BR-02 was measured with only 2 concurrent writers (C01 spike) → a premiere on-sale burst of hundreds of confirms hits SQLite's single write lock → `database is locked` surfaces as `500`, the selected Q pressure (Project Frame) is not met | L=2 (real: one write lock, `busy_timeout` 10 s, never loaded) / I=3 (threatens the main quality claim of the product) → **HIGH (6)** | MITIGATE | Burst test: 50 concurrent confirms × 10 rounds, exactly one `CONFIRMED`, 0 × `500`, p95 recorded; map a lock error to `503` — J. Procházka, 2026-11-13 (action P1) | none yet | L=1 / I=3 → MEDIUM (3) | **NOT VERIFIED** | S. Urban; if the test shows lock errors: map to `503` and narrow the scale claim in the spec | any `500` or `database is locked` in tests or logs |
+| **R-02** Release / Operation | Tests had only run on the author's machine, and a SQLite version difference had already broken tests once (C03 follow-up: `/auth/login` on SQLite < 3.24) → the app fails on the demo or a second machine → no live demo at CP1 | L=2 (has happened before) / I=3 (no usable demonstration) → **HIGH (6)** | MITIGATE | Clean run on a second machine following only the README — S. Urban (planned J. Ševeček), 2026-11-06 | done 2026-11-02: macOS, Python 3.11.8, 91 passed + UI clicked through (slide C-03) | L=1 / I=2 → LOW (2) | **LOW (2), verified** | J. Ševeček; fallback: the author's machine | README / requirements change; any failure off the author's PC |
+| **R-04** People / Resources | Commits are concentrated in two members (C02–C04 Procházka; C05, fixes, roles Adámek) → one of them is absent at the review or CP2 → nobody else can present or change the C05 design → defence and delivery slip | L=2 (visible in the commit history) / I=2 (recoverable, but weakens the defence) → **MEDIUM (4)** | MITIGATE | Rehearsal: a non-author (J. Ševeček) presents the C05 design part and answers 3 DD questions; S. Urban reviews and rehearses part A — J. Ševeček, 2026-11-08 (action P2) | not recorded in the repository | L=1 / I=2 → LOW (2) | **NOT VERIFIED** | J. Procházka; contingency: the rehearsed backup presents | a presenter is unavailable; a change to `lifecycle.py` / `reservations.py` is made by only one person |
+| **R-07** Security / Privacy | Login is by e-mail only and `X-User-Id` is trusted as sent → a viewer poses as box office → approves their own VIP request or acts on others' reservations | L=2 (trivial to do, but only in a supervised local demo) / I=2 (breaks OP-05's role rule, no real money or data) → **MEDIUM (4)** | ACCEPT | Limitation documented in OP-05 and README — Š. Adámek, done 2026-11-01 | `docs/operations-specification.md` OP-05; `README.md` "Known gaps" | L=2 / I=2 → MEDIUM (4) | **MEDIUM (4), accepted** | Š. Adámek; reopen before any shared or public deployment | real users or a shared deployment are planned |
+
+### Open issues (already happened — not risks)
+
+| ID | Issue | Owner / action | State at 2026-11-02 |
+|---|---|---|---|
+| I-01 | OP-05: a non-operator could approve or reject (no `403`) — C06 finding | Š. Adámek, roles | **closed** in the roles commit (PR #15, `3b8f4bf`); `TestApprove::test_a_viewer_cannot_decide_403` |
+| I-02 | No ownership check: a viewer can confirm or cancel someone else's reservation | S. Urban, 2026-11-16 (action P3), only if decision D-1 puts it into CP2 scope (decision owner J. Procházka, 2026-11-09) | open |
+| I-04 | The C05 DD text shows `plan()` without the role argument and without `Forbidden` | Š. Adámek, 2026-11-09 (action P4) | open |
+
+### State at the final submission
+
+| ID | Change since 2026-11-02 | Actual residual now |
+|---|---|---|
+| R-01 | The burst test (P1) was **not done**; still only 2 concurrent writers measured | NOT VERIFIED — still HIGH (6) |
+| R-02 | Trigger fired once: the first GitHub Actions run in C09 failed on an older SQLite (TC-C09-07); fixed in `46bd523`, see "C09 - Integration, CI and Release Record" | LOW (2), verified: CI re-run green on `31746d6` ([run 47122444901](https://github.com/SerpentSide/SWI_Projekt/actions/runs/47122444901/job/144309744232)) |
+| R-04 | No rehearsal recorded | NOT VERIFIED |
+| R-07 | Unchanged, still accepted (`SUBMISSION.md` §5) | MEDIUM (4), accepted |
+| I-02 | Still open — no owner check in the code (`README.md` "Known gaps") | open |
+| I-04 | Still open — the C05 DD (`architecture-and-decisions.md` §3.3, §4.2) does not show roles; only ADR-008's update note does | open |
+
+---
+
 ## C08 - Before baseline and TC-C08-01/02
 
 The Change Card is "C08 / CR-C08 Pending approval limit" in [`intent-and-change.md`](intent-and-change.md#c08--cr-c08-pending-approval-limit--controlled-change-card).
@@ -590,7 +627,7 @@ Verdict: **PASS** on `3b8f4bf` and on `5984d13` (same logs).
 **C08 Change Card link and reviewed ACCEPT / NO_CHANGE / REJECT rationale:**
 [CR-C08 Pending approval limit](intent-and-change.md#c08--cr-c08-pending-approval-limit--controlled-change-card) —
 **ACCEPT option A** (lazy expiry at a stored deadline, ADR-009): meets AC-01..AC-05 with the smallest delta and
-no new writer. Owner Š. Adámek. _Peer review of the decision: PLACEHOLDER (see below)._
+no new writer. Owner Š. Adámek. Peer review of the decision: **not done** (see below).
 
 **Before commit/tag; after commit/tag:** before = `3b8f4bf` (`main`, PR #15). After = branch `c89`:
 `f11d937` (tests only, red first) → **`5984d13` (implementation, the release candidate code)** → the
@@ -616,11 +653,9 @@ minutes". Unchanged: OP-01..OP-04, roles, BR-01..BR-04, notifications; TC-C08-01
 | Spec / design | spec v0.4 (OP-02, OP-03, OP-05, Definition of Occupied), `diagrams.md` v0.4 + sign-off list, ADR-009, ADR-003 note, C05 DD R1 / pseudocode / decision-table row 17, Project Frame, README |
 | N/A | no new endpoint, no new env var (limit is a constant — ADR-009), no worker/import/admin writer exists, notifications unchanged (nothing is sent at expiry), no change to roles |
 
-**Peer review: reviewer, challenged assumption, decision:** _PLACEHOLDER — NOT DONE YET. A second team
-member reviews the PR diff against AC-01..AC-05 (normal path, the exact 30:00 boundary, rejection path,
-persistence, the legacy-row policy, approve/expiry race) and records here: name, date, the assumption they
-challenged, and the disposition (approved / changes requested)._ Points the author asks the reviewer to
-challenge: (1) is "30:00 is already late" the behaviour the box office wants; (2) fail-closed for legacy
+**Peer review: reviewer, challenged assumption, decision:** **Not done.** No second team member reviewed the
+diff against AC-01..AC-05; the change rests on the author's own review, the red-first tests and the mutation
+check. Assumptions that therefore nobody else has challenged: (1) is "30:00 is already late" the behaviour the box office wants; (2) fail-closed for legacy
 pending rows on upgrade; (3) a request confirmed less than 30 min before the start still expires at the start.
 
 | Test ID | Accepted oracle | Exact command/data | Expected | Actual | PASS/FAIL/BLOCKED | Evidence |
@@ -671,13 +706,12 @@ table definition when a `--` comment line stands directly before the dropped col
 SQLite 3.51.1 (`pysqlite3-binary`); the product code was not affected (a real old database never drops the
 column). Fix: the column comment in `schema.sql` moved above `CREATE TABLE reservations`; with it the drop works
 on 3.51.1 and the suite gives 108 passed. A finding of the CI run, not of the change itself: our local runs
-used one SQLite version only. _Record the URL and result of the re-run here._
+used one SQLite version only. **CI re-run: PASS.** GitHub Actions job `check` ([run 47122444901](https://github.com/SerpentSide/SWI_Projekt/actions/runs/47122444901/job/144309744232)), push to `main` @ `31746d6` (contains the fix `46bd523`) on 2026-12-03 14:03 UTC, ubuntu runner, attempt 1: every step green, including "Build and test (scripts/check.sh)" (all backend tests + frontend build) and the upload of the JUnit report. The run ran on a later commit than the release candidate `5984d13`; the product code on `31746d6` is `5984d13` + the TC-C09-07 fix + the C10 application log (`a7e57fc`).
 
-**Independent reproducer, steps, actual result and any hidden fix:** _PLACEHOLDER — NOT DONE YET. A second
-team member (not the author) clones the repository into a new directory, checks out `c89` (or the merge
-commit), follows only README "Clean checkout", and records here: name, date, OS, Python/Node version, the
-exact commands, the observed result (expected: exit 0, 108 passed, frontend built, `/health` ok), and any
-step that needed an undocumented fix. The author's own fresh-clone run above does **not** count as this step._
+**Independent reproducer, steps, actual result and any hidden fix:** **Not done.** No second team member ran a
+clean checkout from the README for this release candidate. The nearest evidence: the author's fresh-clone run
+above (which does not count as independent), the green GitHub Actions re-run on a clean runner, and the CP1
+run on a second machine (S. Urban, macOS, 2026-11-02, risk R-02), which was before this change.
 
 **Artifact identity/file/hash/tag and migration assumptions:** the product is run from source, so its
 identity is the commit + tree: `5984d13`, tree `2e8327e8a24ffd8a9a06d5cf881fc907ff1ce2e5`;
@@ -697,6 +731,10 @@ dependencies are not pinned (R-01); the limit is a code constant; owner check on
 with committed-state reads. Conditions before READY: (1) peer review of the diff recorded above;
 (2) independent clean checkout by a second member recorded above; (3) the GitHub Actions run green on the
 pushed branch; (4) team sign-off of spec v0.4 in `diagrams.md`. If any of them fails, the decision becomes HOLD.
+
+**Final state of the conditions (final submission):** (3) met — CI re-run green (see above). (1), (2) and (4)
+**not done**; none of them failed, they were not carried out. The decision therefore stays **CONDITIONAL** and is
+not raised to READY (see `SUBMISSION.md` §5).
 
 ## C10 - Operations and logs record
 
@@ -754,8 +792,10 @@ reading the database through a separate connection, not from any log line.
 
 ## C11 - Plán validace
 
-> Příprava všech čtyř metod A–D pro náš skutečný Cinema Seat Reservation System. **Žádná metoda zatím nebyla
-> provedena; všechny výsledky jsou `NOT RUN`.** Která metoda se provede na C12, upřesní cvičící. Oddíly
+> Příprava všech čtyř metod A–D pro náš skutečný Cinema Seat Reservation System. V C11 nebyla provedena
+> žádná metoda. **V C12 byla provedena metoda A (úloha A1) a pět otázek z B s účastníkem P1** — výsledky jsou
+> doplněny do formulářů A a B níže, celý záznam je v [`evidence/c12/C12_P1.md`](evidence/c12/C12_P1.md).
+> Vše ostatní (A2, sonda B, C, D) zůstává `NOT RUN`. Oddíly
 > „Karta účastníka“ se tisknou a předávají účastníkovi; vše ostatní je interní protokol týmu a účastník ho nevidí.
 > Skripty pro přípravu dat a readback: [`docs/evidence/c11/`](evidence/c11/).
 
@@ -786,7 +826,7 @@ reading the database through a separate connection, not from any log line.
 - **Nezávislý oracle / readback:** po výroku „hotovo“ operátor spustí `c11_readback.py user ucastnik-a@example.test` (A1) a `c11_readback.py reservation «F-PEND»` (A2) a porovná s kritérii; výstup se uloží k záznamu. Co účastník viděl na obrazovce, se zapisuje zvlášť.
 - **Co metoda neprokáže:** úspěšnost skutečných diváků a pokladních (jeden proxy účastník, laboratorní podmínky); příčinu zaváhání (vidíme jen chování); použitelnost pro pokladnu v praxi (A2 jde přes Swagger UI, které by skutečná pokladna nepoužívala); nic o souběhu více uživatelů.
 
-**Záznamový formulář A ** — commit produktu: `a2a84a3` (= produkt `dd06e8a` + `2cac974`), datum / účastník (kód): 2026-12-03, 08:40–08:42 (Europe/Prague, běh aplikace a skriptů) / **P1** 
+**Záznamový formulář A** — testovaná verze: viz [`C12_P1.md`](evidence/c12/C12_P1.md), oddíl 2 (produktový kód = `a7e57fc`), datum / účastník (kód): 2026-12-03 (fixture vytvořen v 08:40 Europe/Prague) / **P1**
 
 | Úloha | Čas / pozorované akce | Chyby a hlášky (doslova) | Nápověda | Co si účastník myslí (doslova) | Skutečný readback | Interpretace podle kritérií |
 |---|---|---|---|---|---|---|
@@ -810,7 +850,7 @@ reading the database through a separate connection, not from any log line.
 - **Jak zvlášť zkontrolujeme tvrzení o dokončení v produktu:** po výroku „hotovo“ `c11_readback.py user ucastnik-b@example.test`: kolik rezervací vzniklo, stav (`CONFIRMED` / `PENDING_APPROVAL`), počet sedadel (3) a zda jsou obsazená. Rozpor „účastník říká hotovo, produkt má `PENDING_APPROVAL` nebo nic“ se zapíše jako zjištění.
 - **Co metoda neprokáže:** že produkt funguje správně (to dokládá jen readback, ne rozhovor); jak časté jsou názory mezi diváky (jeden proxy); skutečné chování při placení (platba neexistuje).
 
-**Záznamový formulář B ** — commit: `a1a84a3`; 
+**Záznamový formulář B** — testovaná verze: stejná jako formulář A (produktový kód `a7e57fc`); účastník **P1**
 
 | Otázka / sonda | Doslovný výrok | Očekávání, které z něj plyne | Co produkt skutečně dělá / readback | Rozpor ano/ne |
 |---|---|---|---|---|
@@ -819,7 +859,7 @@ reading the database through a separate connection, not from any log line.
 | Q3 co potřebuji do představení |  „Vědět, kde to najdu, a když něco, tak to zrušit.“ | přehled vlastních rezervací, zrušení | UI nemá přehled ani zrušení (API ano) | ano |
 | Q4 místa, o kterých rozhoduje obsluha |  „To bych chtěla vědět předem, ne až po kliknutí. A dlouho čekat nechci.“ | VIP místa označená předem, rychlé rozhodnutí | řada J není v mapě odlišena; žádost čeká max. 30 min | ano |
 | Q5 kdy bych to vzdala |  „Když by mi to pořád něco nedovolilo a nevěděla bych proč. Tak bych zavolala do kina.“ | srozumitelné důvody odmítnutí | hláška o osamoceném sedadle důvod uvádí; chybové `detail` z API jsou anglicky | částečně |
-| Sonda | NOT RUN (v simulaci neprovedena) | NOT RUN | NOT RUN | NOT RUN |
+| Sonda | NOT RUN (v C12 neprovedena) | NOT RUN | NOT RUN | NOT RUN |
 
 ### C - Scénářové akceptační posouzení
 
@@ -850,7 +890,7 @@ reading the database through a separate connection, not from any log line.
 - **Co a kdy budeme pozorovat:** u každé události čas od podnětu do výroku „vyřízeno“, kterou operaci a s jakým účtem zkouší, odpovědi API (stavové kódy a `detail` doslova), zda si spletl/a číslo rezervace nebo účet (`X-User-Id`), zda reaguje na limit 30 min, pomoc; u události 4 zda použije dostupnost a co přesně zákazníkovi řekne.
 - **Jaký skutečný stav ověříme v klíčových bodech:** po události 1 F-PEND `CONFIRMED` (před `pending_until`); po 2 F-CONF `CANCELLED` s `cancelled_at`, jeho sedadla `occupied=False`; po 3 nová žádost `REJECTED`, její sedadla volná; po 4 porovnat odpověď účastníka s `GET /screenings/«id»/availability`. Na konci `c11_readback.py` pro všechna tři čísla + `user viewer4@example.com`. Žádná jiná rezervace nesmí být změněna (porovnat počet `CONFIRMED` pro promítání před a po).
 - **Dvě stručné otázky pro závěrečný debrief:** „Kde jste si během směny musel/a něco domýšlet?“ „Co by vám při skutečné směně chybělo nebo zdržovalo?“
-- **Co se v simulaci nedá prokázat:** skutečný provoz pokladny (zákazníci jsou hraní, jeden účastník, 20 min, žádné peníze ani fronta); že by pokladna v praxi používala Swagger UI (nepoužívala — chybí jí vlastní UI); spolehlivost, výkon a souběh mnoha uživatelů; dlouhodobé chování (vypršení žádostí mimo sledovaný čas).
+- **Co pilot nedokáže prokázat:** skutečný provoz pokladny (zákazníci jsou hraní, jeden účastník, 20 min, žádné peníze ani fronta); že by pokladna v praxi používala Swagger UI (nepoužívala — chybí jí vlastní UI); spolehlivost, výkon a souběh mnoha uživatelů; dlouhodobé chování (vypršení žádostí mimo sledovaný čas).
 
 **Záznamový formulář D** — commit: `NOT RUN`
 

@@ -44,7 +44,7 @@ A reservation system for cinema seats, built for SWI. The reserved resource is a
 | **Change** | [C08 Change Card CR-C08](docs/intent-and-change.md#c08--cr-c08-pending-approval-limit--controlled-change-card) — ACCEPT option A, [ADR-009](docs/architecture-and-decisions.md#adr-009--a-pending-approval-expires-lazily-at-a-stored-deadline-cr-c08) |
 | **Tests** | **112 passed** on `main` (C08 before `3b8f4bf`: 97 · C09 after `5984d13`: 108 · C10 log tests: +4) |
 | **Operations / validation** | C10 operational trials and application log done; C11 validation plan A–D written;  |
-| **Release** | **CONDITIONAL** for a local demo of Create → Confirm → BR-02 — open: peer review, independent clean checkout by a second member, green CI re-run ([C09 record](docs/evidence-and-evolution.md#c09---integration-ci-and-release-record)), real C12 validation. Details: [SUBMISSION.md](SUBMISSION.md) |
+| **Release** | **CONDITIONAL** for a local demo of Create → Confirm → BR-02 — not done: peer review and independent clean checkout by a second member; CI re-run green ([C09 record](docs/evidence-and-evolution.md#c09---integration-ci-and-release-record)). Details: [SUBMISSION.md](SUBMISSION.md) |
 | **Known gaps** | no real login (password not checked, `X-User-Id` trusted); no owner check on confirm/cancel; no e-mail; the UI has no "my reservations" list, reservation number, cancel or box-office screen; VIP row J not marked in the seat map; no notification when a pending request expires; `/health` says `ok` while the database is down; backend dependencies not pinned |
 
 ## The domain in one screen
@@ -278,7 +278,7 @@ docs/
   evidence/c09/                      C09 raw logs: red-first run, clean-clone check, smoke + migration, mutation check
   evidence/c10/                      C10 operational trials: client transcript, server log, helper scripts
   evidence/c11/                      C11 validation plan: test-data fixture and read-back scripts
-  evidence/c12/                      C12 validation record (simulated run, see above)
+  evidence/c12/                      C12 validation record: participant P1, method A1 + B questions
   where-to-find-what.md              navigation map (Czech): decisions, drivers, operations -> docs, code, tests
   review.html                        C01 team review page (Czech, open in a browser)
   trace_confirm.py                   C03 Part A runtime trace of the Confirm conflict (throw-away database)
